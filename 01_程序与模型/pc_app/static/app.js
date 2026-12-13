@@ -12,6 +12,188 @@
   let lastLogCount = 0;
   let currentView = "total";
   let pollTimer = null;
+  let deviceTimer = null;
+  let transferTimer = null;
+  let deviceConnected = false;
+
+  function devicePayload() {
+    return {
+      host: $("#device-host").value.trim(),
+      http_port: Number($("#device-http-port").value || 8080),
+      ssh_port: Number($("#device-ssh-port").value || 22),
+      username: $("#device-user").value.trim(),
+      password: $("#device-password").value,
+    };
+  }
+
+  async function deviceApi(url, body) {
+    const response = await fetch(url, {
+      method: body === undefined ? "GET" : "POST",
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "设备请求失败");
+    return payload;
+  }
+
+  function setDeviceBadge(online, text) {
+    const badge = $("#device-badge");
+    badge.classList.toggle("online", online);
+    badge.classList.toggle("offline", !online);
+    badge.textContent = text;
+  }
+
+  function rememberDevice() {
+    localStorage.setItem("pc-app-device", JSON.stringify({
+      host: $("#device-host").value.trim(),
+      http_port: $("#device-http-port").value || "8080",
+      ssh_port: $("#device-ssh-port").value || "22",
+      username: $("#device-user").value.trim(),
+    }));
+  }
+
+  async function connectDevice() {
+    const credentials = devicePayload();
+    if (!credentials.host || !credentials.username || !credentials.password) {
+      toast("请填写设备地址、SSH 用户名和密码。", true);
+      return;
+    }
+    rememberDevice();
+    $("#device-connect").disabled = true;
+    setDeviceBadge(false, "正在验证…");
+    try {
+      let result = await deviceApi("/api/device/connect", credentials);
+      if (result.trust_required) {
+        const confirmed = window.confirm(
+          `首次连接这台香橙派。请确认这是你要连接的设备。\n\nSSH 指纹：${result.fingerprint}\n\n信任并继续连接？`
+        );
+        if (!confirmed) throw new Error("已取消首次设备信任。");
+        await deviceApi("/api/device/trust", {
+          host: credentials.host,
+          ssh_port: credentials.ssh_port,
+          fingerprint: result.fingerprint,
+        });
+        result = await deviceApi("/api/device/connect", credentials);
+      }
+      deviceConnected = true;
+      $("#device-password").value = "";
+      $("#scan-controls").hidden = false;
+      $("#device-disconnect").hidden = false;
+      setDeviceBadge(true, `已连接 · ${result.host}`);
+      $("#device-compat").hidden = Boolean(result.capabilities?.batch_scan_isolation);
+      toast("SSH 已验证，正在读取板端状态。");
+      refreshDeviceStatus();
+      if (deviceTimer) window.clearInterval(deviceTimer);
+      deviceTimer = window.setInterval(refreshDeviceStatus, 1800);
+    } catch (error) {
+      deviceConnected = false;
+      $("#scan-controls").hidden = true;
+      setDeviceBadge(false, "连接失败");
+      toast(error.message, true);
+    } finally {
+      $("#device-connect").disabled = false;
+    }
+  }
+
+  async function refreshDeviceStatus() {
+    if (!deviceConnected) return;
+    try {
+      const state = await deviceApi("/api/device/status");
+      const board = state.board || {};
+      const progress = board.progress || {};
+      const done = Number(progress.done || 0);
+      const total = Number(progress.total || 0);
+      const ratio = total ? Math.min(100, Math.round(done * 100 / total)) : 0;
+      $("#device-progress-label").textContent = ({
+        scanning: "扫描进行中", done: "扫描完成", stopped: "扫描已停止", error: "扫描异常",
+      })[board.scan_state] || (board.connected ? "设备待命" : "载物台未连接");
+      $("#device-progress-value").textContent = `${done} / ${total}`;
+      $("#device-progress-bar").style.width = `${ratio}%`;
+      const position = board.position_mm || {};
+      $("#device-position").textContent = `载物台位置：X ${position.x ?? "—"} mm · Y ${position.y ?? "—"} mm`;
+      const safeBatchScan = Boolean(state.capabilities?.batch_scan_isolation);
+      $("#scan-start").disabled = Boolean(board.scanning) || !safeBatchScan;
+      $("#device-disconnect").disabled = Boolean(board.scanning);
+      $("#device-compat").hidden = safeBatchScan;
+      $("#scan-stop").disabled = !board.scanning;
+      $("#scan-pull").disabled = !["done", "stopped"].includes(board.scan_state) || state.transfer?.status === "running";
+      $("#scan-pull").textContent = state.transfer?.status === "done" ? "再次回传" : "回传到电脑";
+      if (board.last_error) $("#transfer-status").textContent = `板端信息：${board.last_error}`;
+      if (state.transfer?.message) $("#transfer-status").textContent = state.transfer.message;
+      const preview = $("#device-preview");
+      if (!preview.classList.contains("visible")) {
+        preview.classList.add("visible");
+        $("#device-preview-empty").hidden = true;
+      }
+      preview.src = `/api/device/frame?t=${Date.now()}`;
+    } catch (error) {
+      setDeviceBadge(false, "设备暂时离线");
+      $("#transfer-status").textContent = error.message;
+    }
+  }
+
+  async function startDeviceScan() {
+    const rows = Number($("#scan-rows").value);
+    const cols = Number($("#scan-cols").value);
+    const pitch = Number($("#scan-pitch").value);
+    const mode = $("#scan-mode").value;
+    if (!window.confirm(`将开始一轮新的 ${rows} 行 × ${cols} 列扫描，步距 ${pitch} mm。载物台会自动移动，确认扫描区域已准备好后继续。`)) return;
+    $("#scan-start").disabled = true;
+    try {
+      const result = await deviceApi("/api/device/scan", { rows, cols, pitch_mm: pitch, mode });
+      $("#transfer-status").textContent = `批次 ${result.batch_id}：${result.message || "扫描已开始。"}`;
+      refreshDeviceStatus();
+    } catch (error) {
+      $("#scan-start").disabled = false;
+      toast(error.message, true);
+    }
+  }
+
+  async function stopDeviceScan() {
+    if (!window.confirm("停止当前扫描？已完成的照片会保留在本轮批次中。")) return;
+    $("#scan-stop").disabled = true;
+    try {
+      const result = await deviceApi("/api/device/stop", {});
+      $("#transfer-status").textContent = result.message || "停止指令已发送。";
+      refreshDeviceStatus();
+    } catch (error) {
+      toast(error.message, true);
+      $("#scan-stop").disabled = false;
+    }
+  }
+
+  async function pullDeviceBatch() {
+    $("#scan-pull").disabled = true;
+    $("#transfer-status").textContent = "正在开始安全回传…";
+    try {
+      await deviceApi("/api/device/pull", {});
+      if (transferTimer) window.clearInterval(transferTimer);
+      transferTimer = window.setInterval(async () => {
+        try {
+          const state = await deviceApi("/api/device/transfer");
+          $("#transfer-status").textContent = `${state.message} ${state.progress}%`;
+          if (state.status === "done") {
+            window.clearInterval(transferTimer);
+            transferTimer = null;
+            pathInput.value = state.output_dir;
+            await probeBatch();
+            toast("批次已回传并通过预检，可以开始拼接。");
+          } else if (state.status === "error") {
+            window.clearInterval(transferTimer);
+            transferTimer = null;
+            $("#scan-pull").disabled = false;
+            toast(state.message, true);
+          }
+        } catch (error) {
+          $("#transfer-status").textContent = error.message;
+        }
+      }, 700);
+    } catch (error) {
+      $("#scan-pull").disabled = false;
+      toast(error.message, true);
+    }
+  }
 
   function toast(message, error = false) {
     const node = document.createElement("div");
@@ -288,8 +470,32 @@
     event.currentTarget.innerHTML = expanded ? "收起日志 <span>⌃</span>" : "展开日志 <span>⌄</span>";
   });
 
+  $("#device-connect").addEventListener("click", connectDevice);
+  $("#device-disconnect").addEventListener("click", async () => {
+    if (deviceTimer) window.clearInterval(deviceTimer);
+    deviceTimer = null;
+    deviceConnected = false;
+    await deviceApi("/api/device/disconnect", {});
+    $("#scan-controls").hidden = true;
+    $("#device-disconnect").hidden = true;
+    $("#device-compat").hidden = true;
+    $("#device-preview").classList.remove("visible");
+    $("#device-preview-empty").hidden = false;
+    setDeviceBadge(false, "未连接");
+  });
+  $("#scan-start").addEventListener("click", startDeviceScan);
+  $("#scan-stop").addEventListener("click", stopDeviceScan);
+  $("#scan-pull").addEventListener("click", pullDeviceBatch);
+
   window.latestResult = null;
   window.addEventListener("load", () => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("pc-app-device") || "{}");
+      $("#device-host").value = saved.host || "";
+      $("#device-http-port").value = saved.http_port || "8080";
+      $("#device-ssh-port").value = saved.ssh_port || "22";
+      $("#device-user").value = saved.username || "";
+    } catch (_error) { /* 浏览器禁用本地存储时仍可手动填写 */ }
     if (pathInput.value) probeBatch();
     restoreJob();
   });

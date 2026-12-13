@@ -11,6 +11,7 @@ import argparse
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -35,6 +36,7 @@ app = Flask(__name__, static_folder="static")
 ENGINE: ScanEngine = None  # pyright: ignore[reportAssignmentType]
 STAGE: StageController = None  # pyright: ignore[reportAssignmentType]
 ARGS: argparse.Namespace = None  # pyright: ignore[reportAssignmentType]
+_RESTORE_OUT_ROOT = None
 
 # ---------- 扫描网格参数（2026-11-20 晚：镜头已能一帧盖住 4 小格） ----------
 # 物理事实：计数板 8×8 小格、每小格 2.5mm（0918 实物量过），整板 20mm×20mm。
@@ -55,7 +57,7 @@ def _release_camera_if_idle():
 
 
 def _scan_session_file():
-    return os.path.join(ENGINE.out_dir, "scan_session.json")
+    return os.path.abspath(os.path.join(ENGINE.out_dir, "scan_session.json"))
 
 
 def _stop_engine_for_stage():
@@ -85,6 +87,11 @@ def index():
 @app.route("/api/status", methods=["GET"])
 def api_status():
     return jsonify(ENGINE.status())
+
+
+@app.route("/api/capabilities", methods=["GET"])
+def api_capabilities():
+    return jsonify({"stage_control": True, "batch_scan_isolation": True, "sftp_layout": "grid-v1"})
 
 
 @app.route("/api/mode", methods=["POST"])
@@ -133,6 +140,7 @@ def api_scan():
 # ---------- 载物台 API ----------
 @app.route("/api/stage/status", methods=["GET"])
 def api_stage_status():
+    global _RESTORE_OUT_ROOT
     st = STAGE.status()
     # 扫描自然结束（done/stopped/error）后释放摄像头：连续抓拍未开时才动它
     if st.get("scan_state") in ("done", "stopped", "error"):
@@ -212,6 +220,7 @@ def api_stage_move():
 
 @app.route("/api/stage/scan", methods=["POST"])
 def api_stage_scan():
+    global _RESTORE_OUT_ROOT
     data = request.get_json(force=True, silent=True) or {}
     action = data.get("action", "start")
     if action == "start":
@@ -220,6 +229,19 @@ def api_stage_scan():
         pitch = float(data.get("pitch_mm", SCAN_PITCH_MM))
         resume = bool(data.get("resume", True))
         settle = float(data.get("settle_s", 1.2))
+        batch_id = str(data.get("batch_id") or "")
+        if batch_id:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", batch_id):
+                return jsonify({"ok": False, "message": "批次编号格式无效"}), 400
+            if STAGE.status().get("scan_state") == "scanning":
+                return jsonify({"ok": False, "message": "已有扫描正在运行"}), 409
+            if _RESTORE_OUT_ROOT is None:
+                _RESTORE_OUT_ROOT = ARGS.out
+            ENGINE.out_root = os.path.join(ARGS.out, "batches", batch_id)
+        elif _RESTORE_OUT_ROOT is not None:
+            # 旧触摸界面继续使用默认 out/vis 与 out/ir 路径。
+            ENGINE.out_root = _RESTORE_OUT_ROOT
+            _RESTORE_OUT_ROOT = None
         # 逐格：走到格位 → 停稳 → 抓一帧 → 推理 → 按 grid_r01_c01 落盘
         _stop_engine_for_stage()  # 摄像头独占：先把预览/连拍停掉
         ok, msg = STAGE.start_scan(
@@ -231,8 +253,14 @@ def api_stage_scan():
             resume=resume,
             settle_s=settle,
             # 一个扫描点包含几个小格（镜头 FOV 决定），写进 session 供拼接/CSV/README 用
-            extra={"cells_per_frame": CELLS_PER_FRAME, "board_cells": BOARD_CELLS},
+            extra={
+                "cells_per_frame": CELLS_PER_FRAME,
+                "board_cells": BOARD_CELLS,
+                **({"batch_id": batch_id, "mode": ENGINE.mode} if batch_id else {}),
+            },
         )
+        if not ok and batch_id:
+            ENGINE.out_root = _RESTORE_OUT_ROOT
         return jsonify({"ok": ok, "message": msg})
     if action == "stop":
         ok, msg = STAGE.stop_scan()

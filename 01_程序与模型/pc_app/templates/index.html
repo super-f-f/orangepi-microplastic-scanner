@@ -20,7 +20,7 @@
 
     <main class="workspace" id="top">
       <header class="topbar">
-        <div class="breadcrumb"><span>项目</span><b>/</b><strong>扫描后处理</strong></div>
+        <div class="breadcrumb"><span>项目</span><b>/</b><strong>设备控制与图像处理</strong></div>
         <div class="topbar-right">
           <span class="local-badge"><span class="pulse-dot"></span>本机运行 · 数据留在此电脑</span>
           <span class="avatar">MP</span>
@@ -31,17 +31,61 @@
         <div>
           <div class="eyebrow"><span class="eyebrow-rule"></span>MICROPLASTIC · IMAGE WORKFLOW</div>
           <h1>显微扫描<span>拼接工作台</span></h1>
-          <p class="hero-copy">从扫描批次开始，把分散的视野拼成一张可核对的全景图。</p>
+          <p class="hero-copy">连接香橙派完成扫描，安全回传后继续拼接与结果核对。</p>
         </div>
-        <div class="hero-meta"><span class="meta-label">当前模块</span><strong>01 <i>/</i> 03</strong><small>网格拼接</small></div>
+        <div class="hero-meta"><span class="meta-label">工作流程</span><strong>01 <i>/</i> 03</strong><small>扫描 · 回传 · 处理</small></div>
       </section>
 
       <section class="step-track" aria-label="处理流程">
-        <div class="step active"><span class="step-index">01</span><div><strong>选择批次</strong><small>读取扫描记录与原图</small></div></div>
+        <div class="step active"><span class="step-index">01</span><div><strong>设备扫描</strong><small>电脑连接香橙派</small></div></div>
         <span class="step-connector"></span>
-        <div class="step"><span class="step-index">02</span><div><strong>拼接去重</strong><small>SIFT 配准 · 全局解算</small></div></div>
+        <div class="step"><span class="step-index">02</span><div><strong>安全回传</strong><small>SSH/SFTP · 批次预检</small></div></div>
         <span class="step-connector"></span>
-        <div class="step"><span class="step-index">03</span><div><strong>检查结果</strong><small>全景图 · 坐标核对 · 报告</small></div></div>
+        <div class="step"><span class="step-index">03</span><div><strong>拼接复核</strong><small>全景图 · 坐标图 · 报告</small></div></div>
+      </section>
+
+      <section class="panel device-panel" aria-labelledby="device-title">
+        <div class="panel-head">
+          <div><span class="panel-kicker">设备控制 · SSH / SFTP</span><h2 id="device-title">香橙派扫描</h2></div>
+          <span class="device-badge offline" id="device-badge">未连接</span>
+        </div>
+        <div class="device-grid">
+          <div class="device-preview-wrap">
+            <img id="device-preview" class="device-preview" src="" alt="香橙派实时画面">
+            <div class="device-preview-empty" id="device-preview-empty"><strong>等待连接设备</strong><span>连接同一 Wi-Fi 下的香橙派后显示实时画面</span></div>
+            <div class="device-position" id="device-position">载物台位置：—</div>
+          </div>
+          <div class="device-setup">
+            <div class="device-fields">
+              <label>香橙派地址<input id="device-host" type="text" placeholder="例如 192.168.1.20 或 orangepi.local" autocomplete="off"></label>
+              <label>网页端口<input id="device-http-port" type="number" value="8080" min="1" max="65535"></label>
+              <label>SSH 用户<input id="device-user" type="text" placeholder="香橙派登录用户名" autocomplete="username"></label>
+              <label>SSH 密码<input id="device-password" type="password" placeholder="仅本次运行使用" autocomplete="current-password"></label>
+            </div>
+            <div class="device-connect-row">
+              <label class="ssh-port-field">SSH 端口<input id="device-ssh-port" type="number" value="22" min="1" max="65535"></label>
+              <button class="secondary-button" id="device-connect" type="button">测试并连接</button>
+              <button class="text-button" id="device-disconnect" type="button" hidden>断开</button>
+            </div>
+            <p class="device-note">电脑和香橙派需连在同一局域网。热点网络会保存在香橙派；更换新热点时在板端连一次，之后可自动重连。</p>
+            <p class="compat-warning" id="device-compat" hidden>为保护旧扫描，电脑端扫描已锁定。请先更新香橙派程序，启用独立批次目录后再开始。</p>
+            <div class="scan-controls" id="scan-controls" hidden>
+              <div class="scan-params">
+                <label>采集模式<select id="scan-mode"><option value="ir">荧光</option><option value="vis">可见光</option></select></label>
+                <label>行数<input id="scan-rows" type="number" value="6" min="1" max="8"></label>
+                <label>列数<input id="scan-cols" type="number" value="5" min="1" max="8"></label>
+                <label>步距 mm<input id="scan-pitch" type="number" value="2.3" min="0.1" max="20" step="0.1"></label>
+              </div>
+              <div class="scan-action-row">
+                <button class="primary-button" id="scan-start" type="button">开始新扫描</button>
+                <button class="stop-button" id="scan-stop" type="button" disabled>停止扫描</button>
+                <button class="secondary-button" id="scan-pull" type="button" disabled>回传到电脑</button>
+              </div>
+              <div class="device-progress"><div><span id="device-progress-label">等待扫描</span><strong id="device-progress-value">0 / 0</strong></div><div class="progress-track"><span id="device-progress-bar"></span></div></div>
+              <div class="transfer-status" id="transfer-status">扫描完成后，照片将进入 `02_实验数据/板端回传/`。</div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <div class="content-grid">
@@ -115,7 +159,7 @@
         <div class="log-content" id="log-content"><div class="log-placeholder"><span>01</span>工作台已就绪，预检通过后会显示配准与输出过程。</div></div>
       </section>
 
-      <footer class="footer"><span>ORANGE PI AIPRO 20T <i>·</i> MICROPLASTIC SCAN</span><span>工程验证原型 <b>·</b> 输出为算法结果，需结合原图复核</span></footer>
+      <footer class="footer"><span>ORANGE PI AIPRO 20T <i>·</i> MICROPLASTIC SCAN</span><span>设备控制在本地网络执行 <b>·</b> 输出为算法结果，需结合原图复核</span></footer>
     </main>
   </div>
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
