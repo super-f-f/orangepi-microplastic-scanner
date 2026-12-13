@@ -127,3 +127,8 @@ body{min-width:0;font-size:14px}
 .transfer-panel{padding:14px}.transfer-panel-head{align-items:flex-start;flex-wrap:wrap}.transfer-panel-head .secondary-button{width:100%}
 .results-panel .preview-stage{width:min(100%,620px);height:auto;min-height:0;aspect-ratio:1/1}
 }
+
+/* 四种结果视图在窄窗口中保持完整可切换。 */
+.result-tabs{gap:clamp(7px,1.25vw,19px);overflow-x:auto;scrollbar-width:thin}
+.result-tab{white-space:nowrap;font-size:clamp(9px,.78vw,10px)}
+.result-tab:disabled{opacity:.38;cursor:not-allowed}

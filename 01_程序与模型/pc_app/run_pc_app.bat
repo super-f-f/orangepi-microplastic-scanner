@@ -44,7 +44,7 @@ if not defined PYTHON_EXE (
   exit /b 1
 )
 
-"%PYTHON_EXE%" %PYTHON_ARGS% -c "from flask import Flask; import cv2, numpy, paramiko" >nul 2>nul
+"%PYTHON_EXE%" %PYTHON_ARGS% -c "from flask import Flask; import cv2, numpy, paramiko; from PIL import Image" >nul 2>nul
 if errorlevel 1 (
   echo 首次启动：正在安装 Flask、OpenCV 与 NumPy……
   "%PYTHON_EXE%" %PYTHON_ARGS% -m pip install --target "%~dp0.deps" -r requirements.txt

@@ -36,6 +36,8 @@ STITCH_SCRIPT = (
     / "tools"
     / "stitch_rowwise.py"
 )
+REBUILD_MASKS_SCRIPT = STITCH_SCRIPT.with_name("rebuild_masks.py")
+ANNOTATE_MASK_SCRIPT = STITCH_SCRIPT.with_name("annotate_mask_red.py")
 SAMPLE_BATCH = PROJECT_ROOT / "02_实验数据" / "2026-11-29_荧光扫描" / "第二组"
 RUNS_DIR = APP_DIR / "runs"
 LOCAL_DIR = APP_DIR / ".local"
@@ -46,6 +48,11 @@ SAFE_OUTPUTS = {
     "panorama_v2.jpg",
     "panorama_v2_坐标.jpg",
     "panorama_v2_report.txt",
+}
+RECONSTRUCTION_VIEWS = {
+    "mask": "重建_掩膜.png",
+    "boxed": "重建_红框编号完整图.png",
+    "labeled": "重建_掩膜_红框汉字编号.png",
 }
 
 app = Flask(__name__)
@@ -438,6 +445,7 @@ def _run_stitch(job_id: str, batch: dict[str, Any], output_dir: Path) -> None:
             bufsize=1,
             env={
                 **os.environ,
+                "PYTHONIOENCODING": "utf-8",
                 "PYTHONPATH": os.pathsep.join(
                     filter(None, [str(DEPS_DIR) if DEPS_DIR.is_dir() else "", os.environ.get("PYTHONPATH", "")])
                 ),
@@ -457,13 +465,88 @@ def _run_stitch(job_id: str, batch: dict[str, Any], output_dir: Path) -> None:
 
         report_path = output_dir / "panorama_v2_report.txt"
         total_path = output_dir / "panorama_v2.jpg"
-        coordinate_path = output_dir / "panorama_v2_坐标.jpg"
-        if not report_path.is_file() or not total_path.is_file() or not coordinate_path.is_file():
-            raise RuntimeError("拼接结束，但缺少总图、坐标图或报告文件。")
+        if not report_path.is_file() or not total_path.is_file():
+            raise RuntimeError("拼接结束，但缺少总图或报告文件。")
+
+        for script in (REBUILD_MASKS_SCRIPT, ANNOTATE_MASK_SCRIPT):
+            if not script.is_file():
+                raise RuntimeError(f"找不到掩膜处理脚本：{script}")
+
+        reconstruction_dir = output_dir / "02_掩膜重建"
+        rebuild_command = [
+            sys.executable, "-u", str(REBUILD_MASKS_SCRIPT),
+            "--dir", batch["root"],
+            "--canvas", str(total_path),
+            "--out-dir", str(reconstruction_dir),
+            "--layout", "structured",
+            "--board-mm", "20",
+            "--th-low", "1.40",
+            "--th-seed", "2.2",
+            "--g-floor", "24",
+            "--g-seed", "45",
+            "--min-area", "200",
+            "--min-area-b", "500",
+            "--line-pad", "12",
+            "--outside-margin", "40",
+            "--edge-inset", "30",
+            "--drop-blob-area", "400",
+            "--drop-blob-aspect", "1.8",
+            "--classes", "2",
+            "--fiber-fill", "0.25",
+            "--fiber-fill-min-um", "150",
+        ]
+        commands = [
+            ("正在从本轮总图重建掩膜", rebuild_command),
+            ("正在生成掩膜汉字编号图", [
+                sys.executable, "-u", str(ANNOTATE_MASK_SCRIPT),
+                "--dir", str(reconstruction_dir),
+                "--mask", str(reconstruction_dir / "02_总图" / RECONSTRUCTION_VIEWS["mask"]),
+                "--csv", str(reconstruction_dir / "04_表格" / "重建_目标表.csv"),
+                "--out", str(reconstruction_dir / "02_总图" / RECONSTRUCTION_VIEWS["labeled"]),
+            ]),
+        ]
+        for index, (message, command) in enumerate(commands, start=1):
+            with _lock:
+                if _job.get("id") == job_id:
+                    _job["progress"] = 65 if index == 1 else 90
+                    _job["message"] = message
+            _append_log(job_id, f"开始：{message}")
+            process = subprocess.Popen(
+                command,
+                cwd=str(PROJECT_ROOT),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                env={
+                    **os.environ,
+                    "PYTHONIOENCODING": "utf-8",
+                    "PYTHONPATH": os.pathsep.join(
+                        filter(None, [str(DEPS_DIR) if DEPS_DIR.is_dir() else "", os.environ.get("PYTHONPATH", "")])
+                    ),
+                },
+                startupinfo=startupinfo,
+                creationflags=creationflags,
+            )
+            with _lock:
+                if _job.get("id") == job_id:
+                    _job["process"] = process
+            assert process.stdout is not None
+            for line in process.stdout:
+                _append_log(job_id, line)
+            if process.wait() != 0:
+                raise RuntimeError(f"{message}失败。请展开运行日志查看原因。")
+
+        reconstruction_total = reconstruction_dir / "02_总图"
+        if not all((reconstruction_total / filename).is_file() for filename in RECONSTRUCTION_VIEWS.values()):
+            raise RuntimeError("掩膜流程结束，但四种结果图未全部生成。请展开运行日志查看原因。")
 
         result = {
             "output_dir": str(output_dir),
-            "files": {"total": total_path.name, "coordinate": coordinate_path.name},
+            "files": {"total": total_path.name},
+            "mask_views": True,
             "summary": _parse_report(report_path),
         }
         with _lock:
@@ -472,7 +555,7 @@ def _run_stitch(job_id: str, batch: dict[str, Any], output_dir: Path) -> None:
                 _job["progress"] = 100
                 _job["message"] = "拼接完成，结果已保存到独立输出目录。"
                 _job["result"] = result
-                _job["logs"].append("完成：总图、坐标核对图与拼接报告均已生成。")
+                _job["logs"].append("完成：去重总图、纯掩膜图和两张编号图均由本轮数据生成。")
     except Exception as exc:  # noqa: BLE001 - show a useful message in the local UI
         with _lock:
             if _job.get("id") == job_id:
@@ -763,6 +846,20 @@ def run_file(job_id: str, filename: str):
     if not result:
         abort(404)
     return send_file(Path(result["output_dir"]) / filename, conditional=True)
+
+
+@app.get("/runs/<job_id>/reconstruction/<view>")
+def reconstruction_file(job_id: str, view: str):
+    if view not in RECONSTRUCTION_VIEWS:
+        abort(404)
+    with _lock:
+        result = _job.get("result") if _job.get("id") == job_id else None
+    if not result or not result.get("mask_views"):
+        abort(404)
+    path = Path(result["output_dir"]) / "02_掩膜重建" / "02_总图" / RECONSTRUCTION_VIEWS[view]
+    if not path.is_file():
+        abort(404)
+    return send_file(path, conditional=True)
 
 
 @app.post("/api/open-output")

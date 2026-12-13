@@ -138,7 +138,9 @@
 
           <div class="result-tabs" role="tablist">
             <button class="result-tab selected" data-view="total" role="tab" type="button">去重总图<span class="tab-mark"></span></button>
-            <button class="result-tab" data-view="coordinate" role="tab" type="button">坐标核对图</button>
+            <button class="result-tab" data-view="mask" role="tab" type="button">纯掩膜图</button>
+            <button class="result-tab" data-view="boxed" role="tab" type="button">原图红框编号</button>
+            <button class="result-tab" data-view="labeled" role="tab" type="button">掩膜红框汉字编号</button>
             <span class="tab-spacer"></span><span class="resolution-label" id="resolution-label">等待运行</span>
             <a class="icon-button zoom-link disabled" id="zoom-link" href="#" target="_blank" rel="noopener" title="新窗口查看大图">⤢</a>
           </div>
@@ -150,7 +152,7 @@
               <strong>等待一轮扫描</strong><span>完成预检后开始拼接，这里会显示全景结果</span>
             </div>
             <img class="panorama hidden" id="panorama" alt="显微扫描拼接全景预览">
-            <div class="image-caption hidden" id="image-caption"><span><i></i>Voronoi 最近帧去重</span><span>原始像素比例预览</span></div>
+            <div class="image-caption hidden" id="image-caption"><span><i></i><span id="image-caption-title">Voronoi 最近帧去重</span></span><span id="image-caption-note">原始像素比例预览</span></div>
             <div class="busy-overlay hidden" id="busy-overlay"><div class="busy-spinner"></div><strong id="busy-title">正在拼接</strong><span id="busy-copy">正在处理扫描图像…</span></div>
           </div>
 

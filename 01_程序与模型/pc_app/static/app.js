@@ -324,10 +324,28 @@
   }
 
   function setImageView(view, result, jobId) {
+    const reconstructionView = view !== "total";
+    if (reconstructionView && !result.mask_views) view = "total";
     currentView = view;
     document.querySelectorAll(".result-tab").forEach((tab) => tab.classList.toggle("selected", tab.dataset.view === view));
-    const filename = view === "coordinate" ? result.files.coordinate : result.files.total;
-    const src = `/runs/${encodeURIComponent(jobId)}/${encodeURIComponent(filename)}`;
+    const reconstruction = view !== "total";
+    const filename = reconstruction
+      ? `reconstruction/${encodeURIComponent(view)}`
+      : encodeURIComponent(result.files.total);
+    const src = `/runs/${encodeURIComponent(jobId)}/${filename}`;
+    const captions = {
+      total: ["Voronoi 最近帧去重", "原始像素比例预览"],
+      mask: ["本轮纯掩膜重建", "从本轮去重总图生成"],
+      boxed: ["本轮原图红框编号", "从本轮去重总图生成"],
+      labeled: ["本轮掩膜红框汉字编号", "从本轮掩膜和目标表生成"],
+    };
+    $("#image-caption-title").textContent = captions[view][0];
+    $("#image-caption-note").textContent = captions[view][1];
+    document.querySelectorAll(".result-tab").forEach((tab) => {
+      const unavailable = tab.dataset.view !== "total" && !result.mask_views;
+      tab.disabled = unavailable;
+      tab.title = unavailable ? "完成本轮掩膜重建后即可查看" : "";
+    });
     const image = $("#panorama");
     image.src = src;
     image.classList.remove("hidden");
@@ -358,7 +376,7 @@
         $("#progress-bar").style.width = "100%";
         $("#progress-value").textContent = "100%";
         showResult(state.result, currentJobId);
-        toast("全景图和坐标核对图已生成。" );
+        toast("拼接和掩膜重建完成，四种本轮结果视图已就绪。");
       } else if (state.status === "error") {
         setStatus("error", "需要处理");
         $("#busy-title").textContent = "拼接未完成";
@@ -522,7 +540,7 @@
     if (pathInput.value) probeBatch();
     restoreJob();
   });
-  // 保留当前结果，让用户在总图与坐标核对图间切换。
+  // 保留当前结果，让用户切换四种可用视图。
   $("#panorama").addEventListener("load", () => {
     if (!$("#panorama").classList.contains("hidden")) $("#resolution-label").dataset.loaded = "1";
   });
