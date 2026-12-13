@@ -44,13 +44,19 @@ def _find_grids_dir(root: str) -> str:
     return root
 
 
-def load_batch(root: str, pitch: str | None):
-    sess_path = os.path.join(root, "scan_session.json")
+def load_batch(
+    root: str,
+    pitch: str | None,
+    session_path: str | None = None,
+    images_dir: str | None = None,
+):
+    sess_path = session_path or os.path.join(root, "scan_session.json")
     with open(sess_path, encoding="utf-8") as f:
         sess = json.load(f)
     rows, cols = int(sess["rows"]), int(sess["cols"])
     p = float(pitch) if pitch else float(sess.get("pitch_mm", 5.0))
-    img_dir = _find_grids_dir(root)
+    img_dir = images_dir or _find_grids_dir(root)
+    print("  会话文件:", sess_path)
     print("  取图目录:", img_dir)
     frames = {}
     for cell in sess["cells"].values():
@@ -133,6 +139,8 @@ def main() -> int:
         "--dir", required=True, help="批次目录（含 scan_session.json；图在 grids/ 或 原图/）"
     )
     ap.add_argument("--out-dir", default=None, help="输出目录，默认 <dir>/拼接")
+    ap.add_argument("--session", default=None, help="可选：显式指定 scan_session.json 路径")
+    ap.add_argument("--images-dir", default=None, help="可选：显式指定原图目录")
     ap.add_argument("--pitch", default=None, help="覆盖标称步距 mm，默认读 session")
     ap.add_argument("--flat", action="store_true", help="额外做逐帧平场（默认关，与 11-22 一致）")
     ap.add_argument(
@@ -144,7 +152,7 @@ def main() -> int:
 
     root = args.dir
     out_dir = args.out_dir or os.path.join(root, "拼接")
-    frames_all, pitch, rows, cols = load_batch(root, args.pitch)
+    frames_all, pitch, rows, cols = load_batch(root, args.pitch, args.session, args.images_dir)
     if not frames_all:
         print("没有可用帧")
         return 1
