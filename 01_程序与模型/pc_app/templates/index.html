@@ -36,14 +36,16 @@
         <div class="hero-meta"><span class="meta-label">工作流程</span><strong>01 <i>/</i> 03</strong><small>扫描 · 回传 · 处理</small></div>
       </section>
 
-      <section class="step-track" aria-label="处理流程">
-        <div class="step active"><span class="step-index">01</span><div><strong>设备扫描</strong><small>电脑连接香橙派</small></div></div>
-        <span class="step-connector"></span>
-        <div class="step"><span class="step-index">02</span><div><strong>安全回传</strong><small>SSH/SFTP · 批次预检</small></div></div>
-        <span class="step-connector"></span>
-        <div class="step"><span class="step-index">03</span><div><strong>拼接复核</strong><small>全景图 · 坐标图 · 报告</small></div></div>
-      </section>
+      <nav class="page-switch" role="tablist" aria-label="软件页面">
+        <button class="page-tab active" id="device-page-tab" type="button" role="tab" aria-selected="true" aria-controls="device-page" data-page="device">
+          <span class="page-tab-index">01</span><span><strong>香橙派控制</strong><small>实时画面 · SSH · 扫描</small></span><span class="page-tab-arrow">›</span>
+        </button>
+        <button class="page-tab" id="processing-page-tab" type="button" role="tab" aria-selected="false" aria-controls="processing-page" data-page="processing">
+          <span class="page-tab-index">02</span><span><strong>电脑处理</strong><small>批次回传 · 拼接 · 导出</small></span><span class="page-tab-arrow">›</span>
+        </button>
+      </nav>
 
+      <section class="workflow-page" id="device-page" role="tabpanel" aria-labelledby="device-page-tab">
       <section class="panel device-panel" aria-labelledby="device-title">
         <div class="panel-head">
           <div><span class="panel-kicker">设备控制 · SSH / SFTP</span><h2 id="device-title">香橙派扫描</h2></div>
@@ -79,13 +81,22 @@
               <div class="scan-action-row">
                 <button class="primary-button" id="scan-start" type="button">开始新扫描</button>
                 <button class="stop-button" id="scan-stop" type="button" disabled>停止扫描</button>
-                <button class="secondary-button" id="scan-pull" type="button" disabled>回传到电脑</button>
               </div>
               <div class="device-progress"><div><span id="device-progress-label">等待扫描</span><strong id="device-progress-value">0 / 0</strong></div><div class="progress-track"><span id="device-progress-bar"></span></div></div>
-              <div class="transfer-status" id="transfer-status">扫描完成后，照片将进入 `02_实验数据/板端回传/`。</div>
             </div>
           </div>
         </div>
+      </section>
+
+      </section>
+
+      <section class="workflow-page hidden" id="processing-page" role="tabpanel" aria-labelledby="processing-page-tab" hidden>
+      <section class="panel transfer-panel">
+        <div class="transfer-panel-head">
+          <div><span class="panel-kicker">步骤 01 · 扫描批次</span><h2>回传到电脑</h2><p id="processing-scan-state">先在“香橙派控制”页连接设备并完成扫描。</p></div>
+          <button class="secondary-button" id="scan-pull" type="button" disabled>回传最近扫描</button>
+        </div>
+        <div class="transfer-status" id="transfer-status">扫描照片将保存到 `02_实验数据/板端回传/`；回传完成后会自动检查批次。</div>
       </section>
 
       <div class="content-grid">
@@ -157,6 +168,7 @@
       <section class="panel log-panel">
         <div class="log-head"><div><span class="panel-kicker">任务控制台</span><h2>运行记录</h2></div><span class="log-count" id="log-count">0 条记录</span><button class="text-button" id="toggle-log" type="button">展开日志 <span>⌄</span></button></div>
         <div class="log-content" id="log-content"><div class="log-placeholder"><span>01</span>工作台已就绪，预检通过后会显示配准与输出过程。</div></div>
+      </section>
       </section>
 
       <footer class="footer"><span>ORANGE PI AIPRO 20T <i>·</i> MICROPLASTIC SCAN</span><span>设备控制在本地网络执行 <b>·</b> 输出为算法结果，需结合原图复核</span></footer>

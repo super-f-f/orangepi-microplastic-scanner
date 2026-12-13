@@ -105,6 +105,13 @@
       const done = Number(progress.done || 0);
       const total = Number(progress.total || 0);
       const ratio = total ? Math.min(100, Math.round(done * 100 / total)) : 0;
+      const scanStateText = {
+        scanning: `香橙派正在扫描：${done} / ${total} 帧`,
+        done: `扫描完成：${done} / ${total} 帧，可以回传。`,
+        stopped: `扫描已停止：已完成 ${done} / ${total} 帧，可以回传已完成图像。`,
+        error: `扫描出现错误：${board.last_error || "请检查香橙派状态。"}`,
+      };
+      $("#processing-scan-state").textContent = scanStateText[board.scan_state] || "先在“香橙派控制”页连接设备并完成扫描。";
       $("#device-progress-label").textContent = ({
         scanning: "扫描进行中", done: "扫描完成", stopped: "扫描已停止", error: "扫描异常",
       })[board.scan_state] || (board.connected ? "设备待命" : "载物台未连接");
@@ -468,6 +475,22 @@
   $("#toggle-log").addEventListener("click", (event) => {
     const expanded = logContent.classList.toggle("expanded");
     event.currentTarget.innerHTML = expanded ? "收起日志 <span>⌃</span>" : "展开日志 <span>⌄</span>";
+  });
+
+  function switchPage(page) {
+    const devicePage = page === "device";
+    $("#device-page").hidden = !devicePage;
+    $("#processing-page").hidden = devicePage;
+    $("#device-page").classList.toggle("hidden", !devicePage);
+    $("#processing-page").classList.toggle("hidden", devicePage);
+    document.querySelectorAll(".page-tab").forEach((tab) => {
+      const selected = tab.dataset.page === page;
+      tab.classList.toggle("active", selected);
+      tab.setAttribute("aria-selected", selected ? "true" : "false");
+    });
+  }
+  document.querySelectorAll(".page-tab").forEach((tab) => {
+    tab.addEventListener("click", () => switchPage(tab.dataset.page));
   });
 
   $("#device-connect").addEventListener("click", connectDevice);
