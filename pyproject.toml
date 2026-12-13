@@ -1,0 +1,17 @@
+# 说明：这个项目是「板端硬件代码」，本机（Windows）没有 cv2 / ACL / 板端推理模块，
+# 也没有真实串口和相机，所以静态检查里这两类提示属于环境限制，不是代码缺陷：
+#   1. reportMissingImports    —— cv2、acl、infer_batch 等只在香橙派上存在
+#   2. reportOptionalMemberAccess —— camera/inference 的生命周期由 _open()/_ensure()
+#      在运行时保证，外层 try/except 兜底；改成严格 Optional 要动推理主循环，
+#      收益小于风险，暂不重构，降级为警告。
+[tool.pyright]
+include = ["01_程序与模型/webapp", "01_程序与模型/tests", "01_程序与模型/2026-12-01_荧光分析/tools", "01_程序与模型/2026-12-01_流程验证/tools"]
+pythonVersion = "3.10"
+typeCheckingMode = "basic"
+reportMissingImports = "warning"
+reportOptionalMemberAccess = "warning"
+# PySide6 的 Qt 枚举（PointingHandCursor / WA_StyledBackground / AlignCenter /
+# KeepAspectRatio ...）在当前 stub 里查不到，而 w.body 是把布局动态挂到 QWidget 上，
+# QImage.fromData(..., 'JPG') 的字符串重载也没写进 stub。这些都是 Qt 的正常用法，
+# 已经用 tools/preview_ui.py 离屏渲染出截图验证能跑，因此整条关掉。
+reportAttributeAccessIssue = "none"

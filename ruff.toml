@@ -1,0 +1,21 @@
+# ruff 配置 —— 项目是「能跑优先」的硬件调试代码，规则按实际情况放宽：
+# 很多 .py 是从板子上直接改出来的，历史风格不统一，不为纯风格问题制造大 diff。
+line-length = 100
+target-version = "py38"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = [
+    "E501",    # 长行（中文注释+代码混排，硬断行反而更难读）
+    "UP009",   # 保留 `# -*- coding: utf-8 -*-`：文件要和板端老脚本风格一致
+    "UP032",   # 允许 "…{}".format()：QSS 里大量 `{{ }}` 转义，改 f-string 更易错
+    "UP031",   # 同上，允许 % 格式化
+    "B008",    # 允许函数默认参数里写字面量（无关）
+]
+
+[lint.per-file-ignores]
+"**/tests/*" = ["S101", "E402"]        # 测试里用 assert、且要先把 webapp 加进 sys.path
+"**/tools/*" = ["E402", "S101"]        # 预览/辅助脚本同样先改 sys.path 再 import
+
+[lint.flake8-bandit]
+# 不启用 bandit：本项目的 urlopen 只访问 127.0.0.1

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>微塑料扫描 · 控制台</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:"Microsoft YaHei","Noto Sans CJK SC", system-ui, sans-serif; background:#0a0d0e; color:#e8ecec; min-height:100vh; }
+  header { padding:14px 24px; background:#151a1c; border-bottom:1px solid rgba(255,255,255,0.09); display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+  h1 { font-size:20px; color:#6ea8a0; letter-spacing:1px; }
+  .badge { padding:4px 12px; border-radius:12px; font-size:13px; font-weight:bold; }
+  .badge.run { background:rgba(87,180,135,0.16); color:#57b487; border:1px solid #57b487; }
+  .badge.prev { background:rgba(110,168,160,0.16); color:#6ea8a0; border:1px solid #6ea8a0; }
+  .badge.stop { background:rgba(201,66,50,0.12); color:#e2877b; border:1px solid #c94232; }
+  .status-ms { font-size:13px; color:#8d999b; }
+  main { display:grid; grid-template-columns: 1fr 340px; gap:18px; padding:18px 24px; max-width:1500px; margin:0 auto; }
+  .panel { background:#151a1c; border:1px solid rgba(255,255,255,0.09); border-radius:12px; padding:16px; }
+  .panel h2 { font-size:15px; margin-bottom:12px; color:#8d999b; border-bottom:1px solid rgba(255,255,255,0.09); padding-bottom:8px; }
+  #video { width:100%; aspect-ratio:16/9; background:#000; border-radius:8px; display:block; object-fit:contain; }
+  .controls { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; align-items:center; }
+  button { padding:10px 22px; border:none; border-radius:8px; font-size:15px; font-weight:bold; cursor:pointer; color:#fff; }
+  .mode-btn { background:#1e2528; border:1px solid rgba(255,255,255,0.10); color:#8d999b; }
+  .mode-btn.active { background:rgba(110,168,160,0.18); border-color:#6ea8a0; color:#6ea8a0; }
+  #btnPreview { background:#6ea8a0; } #btnPreview:hover { background:#4e8a83; }
+  #btnStart { background:#57b487; } #btnStart:hover { background:#3f8f6a; }
+  #btnStop  { background:#c94232; } #btnStop:hover  { background:#a33227; }
+  #btnExport { background:#2e7d6f; } #btnExport:hover { background:#236055; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .field { display:flex; flex-direction:column; gap:4px; }
+  .field label { font-size:12px; color:#8d999b; }
+  .field input { width:86px; padding:7px 10px; border-radius:6px; border:1px solid rgba(255,255,255,0.10); background:#1e2528; color:#e8ecec; font-size:14px; }
+  .results { max-height:520px; overflow-y:auto; }
+  .result { background:#1e2528; border:1px solid rgba(255,255,255,0.08); border-radius:8px; padding:10px; margin-bottom:10px; }
+  .result .r-top { display:flex; justify-content:space-between; font-size:12px; color:#8d999b; margin-bottom:6px; }
+  .result .r-thumbs { display:flex; gap:8px; }
+  .result img { width:100%; max-width:132px; border-radius:6px; cursor:pointer; border:1px solid rgba(255,255,255,0.09); }
+  .result .r-det { color:#57b487; font-weight:bold; }
+  footer { text-align:center; color:#616c6e; font-size:12px; padding:14px; }
+  #err { display:none; background:rgba(201,66,50,0.12); color:#e2877b; padding:10px 14px; border-radius:8px; margin-top:12px; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔬 微塑料扫描控制台</h1>
+  <span id="stateBadge" class="badge stop">已停止</span>
+  <span id="statText" class="status-ms">—</span>
+</header>
+<main>
+  <section class="panel">
+    <h2>实时画面 <span id="modeLabel" style="color:#6ea8a0;">（可见光）</span></h2>
+    <img id="video" alt="实时画面">
+    <div class="controls">
+      <button id="btnVis" class="mode-btn active">🔆 可见光</button>
+      <button id="btnIr" class="mode-btn">🔴 荧光</button>
+      <button id="btnPreview">👁 实时预览</button>
+      <button id="btnStart">▶ 开始扫描</button>
+      <button id="btnStop" disabled>■ 停止</button>
+      <button id="btnExport" title="打包本轮结果：全景图 + 明细，浏览器直接下载">⬇ 导出结果</button>
+      <div class="field"><label>间隔(秒)</label><input id="inInterval" type="number" step="0.1" min="0.05" value="0.3"></div>
+      <div class="field"><label>置信度</label><input id="inConf" type="number" step="0.05" min="0.01" max="1" value="0.25"></div>
+      <div class="field"><label>IoU</label><input id="inIou" type="number" step="0.05" min="0.01" max="1" value="0.45"></div>
+    </div>
+    <div id="err"></div>
+  </section>
+  <section class="panel">
+    <h2>扫描结果</h2>
+    <div class="results" id="results">暂无结果，点击「开始扫描」…</div>
+  </section>
+</main>
+<footer>Orange Pi AIpro · 双模型(可见光/荧光) · Flask @ 8080</footer>
+<script>
+const $ = id => document.getElementById(id);
+let curMode = 'vis';
+let polling = null;
+let previewInterval = null;
+
+function updateModeUI() {
+  $('btnVis').className = 'mode-btn' + (curMode === 'vis' ? ' active' : '');
+  $('btnIr').className = 'mode-btn' + (curMode === 'ir' ? ' active' : '');
+  $('modeLabel').textContent = curMode === 'vis' ? '（可见光）' : '（荧光）';
+}
+
+async function refreshStatus() {
+  try {
+    const r = await fetch('/api/status');
+    const s = await r.json();
+    const badge = $('stateBadge');
+    if (s.running) {
+      if (s.preview) {
+        badge.textContent = '预览中';
+        badge.className = 'badge prev';
+      } else {
+        badge.textContent = '扫描中';
+        badge.className = 'badge run';
+      }
+      $('btnStart').disabled = true;  $('btnStop').disabled = false;  $('btnPreview').disabled = true;
+    } else {
+      badge.textContent = '已停止';
+      badge.className = 'badge stop';
+      $('btnStart').disabled = false; $('btnStop').disabled = true; $('btnPreview').disabled = false;
+      stopAutoPreview();
+    }
+    if (s.mode) { curMode = s.mode; updateModeUI(); }
+    $('statText').textContent =
+      '帧 ' + s.frames_done + ' · 检出 ' + s.total_det + ' 个 · 推理 ' + s.last_infer_ms + 'ms · ' + s.camera;
+    if (s.last_error) {
+      $('err').style.display = 'block';
+      $('err').textContent = '⚠ ' + s.last_error;
+    } else {
+      $('err').style.display = 'none';
+    }
+    renderResults(s.results);
+  } catch (e) {
+    $('statText').textContent = '连接服务失败...';
+  }
+}
+
+async function refreshFrame() {
+  try {
+    const r = await fetch('/api/frame?w=1280&_=' + Date.now());
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const img = $('video');
+    img.onload = () => URL.revokeObjectURL(url);
+    img.src = url;
+  } catch (e) { /* 网络抖动忽略 */ }
+}
+
+// 实时预览持续刷新（无需每次点击）
+function startAutoPreview() {
+  if (previewInterval) clearInterval(previewInterval);
+  previewInterval = setInterval(refreshFrame, 50);  // 20fps
+}
+
+function stopAutoPreview() {
+  if (previewInterval) {
+    clearInterval(previewInterval);
+    previewInterval = null;
+  }
+}
+
+function renderResults(results) {
+  const box = $('results');
+  if (!results || results.length === 0) { box.innerHTML = '暂无结果，点击「开始扫描」…'; return; }
+  box.innerHTML = results.map(r => `
+    <div class="result">
+      <div class="r-top"><span>${r.ts} <b>#${r.seq}</b></span><span class="r-det">检出 ${r.det} 个 · ${r.infer_ms}ms</span></div>
+      <div class="r-thumbs">
+        <img src="/api/image?name=${encodeURIComponent(r.orig)}" title="原图">
+        <img src="/api/image?name=${encodeURIComponent(r.mark)}" title="标注图">
+      </div>
+    </div>`).join('');
+}
+
+async function scanAction(action) {
+  const body = { action: (action === 'preview' ? 'start' : action) };
+  if (action === 'start' || action === 'preview') {
+    body.preview = (action === 'preview');
+    body.mode = curMode;
+    body.interval = parseFloat($('inInterval').value) || 0.3;
+    body.conf = parseFloat($('inConf').value) || 0.25;
+    body.iou = parseFloat($('inIou').value) || 0.45;
+  }
+  const r = await fetch('/api/scan', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!j.ok) alert(j.message);
+  refreshStatus();
+}
+
+$('btnVis').onclick = () => { curMode = 'vis'; updateModeUI(); };
+$('btnIr').onclick = () => { curMode = 'ir'; updateModeUI(); };
+$('btnPreview').onclick = async () => {
+  if (previewInterval) {
+    stopAutoPreview();
+    $('btnPreview').textContent = '👁 实时预览';
+  } else {
+    await scanAction('preview');
+    startAutoPreview();
+    $('btnPreview').textContent = '⏹ 停止预览';
+  }
+};
+$('btnStart').onclick = () => scanAction('start');
+$('btnStop').onclick = () => scanAction('stop');
+
+// 导出结果包：拼一次全景图 → 打成 zip → 浏览器直接下载（老师那边零命令行）
+$('btnExport').onclick = async () => {
+  const btn = $('btnExport');
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ 打包中…';
+  $('err').style.display = 'none';
+  try {
+    const r = await fetch('/api/export?what=result');
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 120));
+    const cd = r.headers.get('Content-Disposition') || '';
+    const m = /filename="([^"]+)"/.exec(cd);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob());
+    a.download = m ? m[1] : 'microparticle.zip';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    if (r.headers.get('X-Stitch') === 'fail') {
+      $('err').textContent = '导出成功，但全景图没拼出来（包里有说明），请重跑一次扫描再导。';
+      $('err').style.display = 'block';
+    }
+  } catch (e) {
+    $('err').textContent = '导出失败：' + e.message;
+    $('err').style.display = 'block';
+  }
+  btn.textContent = label;
+  btn.disabled = false;
+};
+polling = setInterval(refreshStatus, 1000);
+setInterval(refreshFrame, 150);
+refreshStatus();
+refreshFrame();
+</script>
+</body>
+</html>

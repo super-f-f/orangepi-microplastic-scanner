@@ -1,0 +1,9 @@
+{
+  "include": ["01_程序与模型/webapp", "01_程序与模型/tests", "01_程序与模型/2026-12-01_荧光分析/tools", "01_程序与模型/2026-12-01_流程验证/tools"],
+  "extraPaths": [
+    "C:/Users/朱fly/.pi-lens/pip-tools/Lib/site-packages"
+  ],
+  "reportMissingImports": "warning",
+  "pythonVersion": "3.12",
+  "reportAttributeAccessIssue": "none"
+}

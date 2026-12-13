@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>微塑料扫描台 · 触摸屏界面（网页同款）</title>
+<style>
+  :root{
+    --bg:#0a0d0e; --panel:#151a1c; --panel-hi:#1e2528;
+    --line:rgba(255,255,255,.09); --line-soft:rgba(255,255,255,.06);
+    --ink:#e8ecec; --ink-sub:#8d999b; --ink-dim:#616c6e;
+    --accent:#6ea8a0; --ok:#57b487; --warn:#d3a04a; --danger:#c94232;
+    --cell-todo:#20272a; --cell-done:#2d4a45; --cell-det:#3f7a6d; --cell-fail:#5a2a24;
+    --cn:"Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif;
+    --num:"DejaVu Sans Mono","Consolas",monospace;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%; background:#000; overflow:hidden;}
+  body{display:flex; align-items:center; justify-content:center; font-family:var(--cn); color:var(--ink);}
+
+  /* 1280×800 的“屏幕”，按窗口等比缩放，跟板子上一个像素都不差 */
+  #screen{
+    width:1280px; height:800px; flex:none;
+    background:var(--bg);
+    display:flex; flex-direction:column;
+    padding:10px; gap:8px;
+    transform-origin:center center;
+  }
+
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:10px;}
+
+  /* ---------- 顶栏 56 ---------- */
+  #head{height:56px; display:flex; align-items:center; gap:12px; padding:6px 10px 6px 14px;}
+  #title{font-size:19px; font-weight:700; line-height:1.15;}
+  #sub{font-size:12px; color:var(--ink-dim);}
+  .badge{padding:5px 12px; border-radius:8px; font-size:13px; font-weight:700; line-height:1;}
+  .badge.stop{background:rgba(138,150,152,.14); color:var(--ink-sub); border:1px solid rgba(138,150,152,.35);}
+  .badge.run{background:rgba(87,180,135,.16); color:var(--ok); border:1px solid rgba(87,180,135,.45);}
+  .badge.prev{background:rgba(110,168,160,.16); color:var(--accent); border:1px solid rgba(110,168,160,.45);}
+  .spacer{flex:1;}
+  .field{font-size:12px; color:var(--ink-sub);}
+  .sep{width:1px; height:28px; background:var(--line); margin:0 4px;}
+
+  button{
+    font-family:var(--cn); font-size:14px; font-weight:700; color:var(--ink);
+    background:var(--panel-hi); border:1px solid rgba(255,255,255,.10);
+    border-radius:8px; padding:4px 10px; cursor:pointer;
+  }
+  button:active{background:rgba(110,168,160,.22); border-color:var(--accent);}
+  button.sel{background:rgba(110,168,160,.18); color:var(--accent); border-color:var(--accent);}
+  button.dis{color:var(--ink-dim); background:rgba(255,255,255,.03); border-color:rgba(255,255,255,.05);}
+
+  /* ---------- 中部三栏 ---------- */
+  #mid{flex:1; display:flex; gap:8px; min-height:0;}
+
+  /* 左：扫描进度 216 */
+  #left{width:216px; flex:none; padding:10px 12px; display:flex; flex-direction:column; gap:8px;}
+  .sec{font-size:12px; font-weight:700; color:var(--ink-sub); letter-spacing:1px;}
+  #leftTop{display:flex; align-items:center; gap:6px;}
+  #scanState{font-size:11px; color:var(--ink-dim); margin-left:auto;}
+  #countRow{display:flex; align-items:flex-end; gap:4px;}
+  #done{font-size:30px; font-weight:700; line-height:1;}
+  #total{font-size:11px; color:var(--ink-dim); padding-bottom:3px;}
+
+  /* 8×8 网格 */
+  #gridWrap{display:flex; justify-content:center;}
+  #grid{display:grid; grid-template-columns:14px repeat(8,18px); grid-template-rows:12px repeat(8,18px); gap:3px;}
+  .glab{font-size:9px; color:var(--ink-dim); display:flex; align-items:center; justify-content:center; font-family:var(--num);}
+  .cell{border-radius:3px; background:var(--cell-todo); transition:background .25s;}
+  .cell.done{background:var(--cell-done);}
+  .cell.det{background:var(--cell-det);}
+  .cell.fail{background:var(--cell-fail);}
+  .cell.cur{outline:2px solid var(--accent); outline-offset:-1px;}
+
+  #bar{height:12px; border-radius:4px; background:#0d1113; border:1px solid var(--line-soft); overflow:hidden;}
+  #barFill{height:100%; width:0%; background:var(--accent); border-radius:3px; transition:width .2s;}
+
+  #legend{display:flex; gap:8px; flex-wrap:wrap;}
+  .lg{display:flex; align-items:center; gap:4px; font-size:11px; color:var(--ink-dim);}
+  .dot{width:8px; height:8px; border-radius:2px;}
+
+  #curCell, #detSum{font-size:11px; color:var(--ink-dim);}
+
+  /* 中：取景窗 + 最近结果 */
+  #center{flex:1; display:flex; flex-direction:column; gap:8px; min-width:0; align-items:center;}
+  #videoPanel{background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px; flex:1; aspect-ratio:1/1; min-height:0;}
+  #video{width:100%; height:100%; border-radius:8px; border:1px solid var(--line); overflow:hidden; position:relative; background:#0a0d0e;}
+  #cam{width:100%; height:100%; display:block;}
+  #videoHint{position:absolute; inset:0; display:none; align-items:center; justify-content:center; color:var(--ink-dim); font-size:14px;}
+
+  #results{width:100%; height:104px; flex:none; padding:6px 12px 8px; display:flex; flex-direction:column; gap:4px;}
+  #resHead{display:flex; align-items:center;}
+  #resHint{margin-left:auto; font-size:11px; color:var(--ink-dim);}
+  #thumbs{display:flex; gap:6px; align-items:center; overflow:hidden; height:100%;}
+  #resEmpty{font-size:11px; color:var(--ink-dim);}
+  .thumb{width:74px; height:74px; flex:none; border-radius:6px; border:1px solid rgba(255,255,255,.10);
+         background:var(--panel-hi); padding:2px; display:block;}
+
+  /* 右：实时数据 248 */
+  #right{width:248px; flex:none; padding:10px 12px; display:flex; flex-direction:column; gap:8px;}
+  #cards{display:grid; grid-template-columns:1fr 1fr; gap:6px;}
+  .card{background:var(--panel-hi); border:1px solid var(--line-soft); border-radius:8px; padding:4px 8px 5px;}
+  .card .t{font-size:11px; color:var(--ink-dim);}
+  .card .v{font-family:var(--num); font-size:18px; font-weight:700; line-height:1.2;}
+  .card .v .u{font-size:11px; color:var(--ink-dim); font-weight:400; margin-left:3px;}
+  #params{display:flex; flex-direction:column; gap:8px;}
+  .prow{display:flex; align-items:center; gap:8px;}
+  .prow .lab{width:64px; font-size:12px; color:var(--ink-sub);}
+  .prow input{
+    width:88px; height:30px; background:var(--panel-hi); border:1px solid rgba(255,255,255,.10);
+    border-radius:7px; color:var(--ink); font-family:var(--num); font-size:15px;
+    padding:3px 8px; text-align:center; outline:none;
+  }
+  .prow input:focus{border-color:var(--accent);}
+  #modelBlock{display:flex; flex-direction:column; gap:4px;}
+  #modelName{font-family:var(--num); font-size:14px; color:var(--ink);}
+  #modelThr{font-size:11px; color:var(--ink-dim);}
+
+  /* ---------- 底栏 184 ---------- */
+  #controls{height:184px; flex:none; padding:10px 12px; display:flex; gap:14px; align-items:flex-start;}
+  .group{display:flex; flex-direction:column; gap:6px;}
+  .row{display:flex; gap:6px;}
+  #btnStage{width:170px; height:48px; font-size:16px; color:var(--accent); background:rgba(110,168,160,.16);}
+  #btnStopScan{width:136px; height:48px; color:var(--danger);}
+  #r2 button{height:40px;}
+  #dpad{display:grid; grid-template-columns:52px 52px 52px; grid-template-rows:34px 34px 34px; gap:4px;}
+  #dpad button{width:52px; height:34px;}
+  #r3 button{width:76px; height:32px; color:var(--ink-sub); font-size:12px;}
+  #tips{display:flex; flex-direction:column; gap:3px;}
+  #tips div{font-size:11px; color:var(--ink-dim);}
+
+  /* ---------- 急停 ---------- */
+  #estop{
+    height:56px; flex:none; border-radius:10px; border:1px solid #e0574a;
+    background:var(--danger); color:#fff; font-size:22px; font-weight:700; letter-spacing:6px;
+  }
+  #estop:active{background:#8f2c21;}
+</style>
+</head>
+<body>
+<div id="screen">
+
+  <!-- 顶栏 -->
+  <div id="head" class="panel">
+    <div>
+      <div id="title">微塑料扫描台</div>
+      <div id="sub">8×8 计数板 · 格距 2.5mm · 行程 30mm</div>
+    </div>
+    <div id="badge" class="badge prev">预览中</div>
+    <div class="spacer"></div>
+    <div class="field">光源</div>
+    <button id="btnVis" class="sel" style="width:76px;height:36px">可见光</button>
+    <button id="btnIr" style="width:64px;height:36px">荧光</button>
+    <div class="sep"></div>
+    <button style="width:72px;height:36px">最小化</button>
+    <button style="width:60px;height:36px">关闭</button>
+  </div>
+
+  <!-- 中部 -->
+  <div id="mid">
+    <!-- 左：扫描进度 -->
+    <div id="left" class="panel">
+      <div id="leftTop">
+        <div class="sec">扫描进度</div>
+        <div id="scanState">已完成</div>
+      </div>
+      <div id="countRow"><div id="done">64</div><div id="total">/ 64 格</div></div>
+      <div id="gridWrap"><div id="grid"></div></div>
+      <div id="bar"><div id="barFill" style="width:100%"></div></div>
+      <div id="legend">
+        <div class="lg"><i class="dot" style="background:var(--cell-todo)"></i>待扫</div>
+        <div class="lg"><i class="dot" style="background:var(--cell-done)"></i>已扫</div>
+        <div class="lg"><i class="dot" style="background:var(--cell-det)"></i>有检出</div>
+        <div class="lg"><i class="dot" style="background:var(--cell-fail)"></i>失败</div>
+      </div>
+      <div id="curCell">当前格 — 全板已完成</div>
+      <div id="detSum">检出合计 0 个</div>
+    </div>
+
+    <!-- 中：取景窗 + 最近结果 -->
+    <div id="center">
+      <div id="videoPanel">
+        <div id="video">
+          <canvas id="cam" width="674" height="674"></canvas>
+          <div id="videoHint">点「实时预览」或「逐格扫描 8×8」看画面</div>
+        </div>
+      </div>
+      <div id="results" class="panel">
+        <div id="resHead"><div class="sec">最近结果</div><div id="resHint">新→旧，最多 16 张</div></div>
+        <div id="thumbs"><div id="resEmpty">还没有抓到图片 —— 点「逐格扫描 8×8」或「连续抓拍」</div></div>
+      </div>
+    </div>
+
+    <!-- 右：实时数据 -->
+    <div id="right" class="panel">
+      <div class="sec">实时数据</div>
+      <div id="cards">
+        <div class="card"><div class="t">帧数</div><div class="v" id="vFrame">64</div></div>
+        <div class="card"><div class="t">检出</div><div class="v" id="vDet">0</div></div>
+        <div class="card"><div class="t">推理耗时</div><div class="v" id="vInfer">39<span class="u">毫秒</span></div></div>
+        <div class="card"><div class="t">限位开关</div><div class="v" id="vLim" style="font-size:14px">X— Y—</div></div>
+        <div class="card"><div class="t">台面 X</div><div class="v" id="vX">+0.00<span class="u">mm</span></div></div>
+        <div class="card"><div class="t">台面 Y</div><div class="v" id="vY">+0.00<span class="u">mm</span></div></div>
+      </div>
+      <div class="sec" style="margin-top:2px">拍摄参数</div>
+      <div id="params">
+        <div class="prow"><div class="lab">间隔(秒)</div><input value="0.5"></div>
+        <div class="prow"><div class="lab">置信度</div><input value="0.25"></div>
+        <div class="prow"><div class="lab">重叠阈值</div><input value="0.45"></div>
+      </div>
+      <div id="modelBlock">
+        <div class="sec">模型 / 生效阈值</div>
+        <div id="modelName">vis_seg.om · 可见光</div>
+        <div id="modelThr">置信度 0.25 · 重叠 0.45</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底栏 -->
+  <div id="controls" class="panel">
+    <div class="group">
+      <div class="sec">扫描控制</div>
+      <div class="row">
+        <button id="btnStage">逐格扫描 8×8</button>
+        <button id="btnStopScan">停止逐格扫描</button>
+      </div>
+      <div class="row" id="r2">
+        <button style="width:78px">实时预览</button>
+        <button style="width:96px;color:var(--ok);background:rgba(87,180,135,.12)">连续抓拍</button>
+        <button style="width:96px;color:var(--danger)" class="dis">停止抓拍</button>
+        <button style="width:78px">文件仓库</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="sec">手动点动（每步 0.1mm）</div>
+      <div id="dpad">
+        <div></div><button data-ax="Y" data-mm="-0.1">↑</button><div></div>
+        <button data-ax="X" data-mm="-0.1">←</button><button>复位</button><button data-ax="X" data-mm="0.1">→</button>
+        <div></div><button data-ax="Y" data-mm="0.1">↓</button><div></div>
+      </div>
+      <div class="row" id="r3">
+        <button>回零 X</button><button>回零 Y</button><button>设为零点</button>
+      </div>
+    </div>
+
+    <div class="group" id="tips">
+      <div class="sec">首次跑单顺序</div>
+      <div>① 物镜对到计数板第 1 格</div>
+      <div>② 点「设为零点」</div>
+      <div>③ 点「逐格扫描 8×8」</div>
+      <div>④ 左栏进度到 64/64</div>
+      <div>⑤ 出图：stitch_grid.py</div>
+    </div>
+  </div>
+
+  <!-- 急停 -->
+  <button id="estop">急 停</button>
+</div>
+
+<script>
+/* ================= 等比缩放，铺满窗口 ================= */
+function fit(){
+  const s = Math.min(window.innerWidth / 1280, window.innerHeight / 800);
+  document.getElementById('screen').style.transform = `scale(${s})`;
+}
+window.addEventListener('resize', fit); fit();
+
+/* ================= 8×8 网格（列号在上、行号在左） ================= */
+const grid = document.getElementById('grid');
+const cells = [];
+grid.appendChild(document.createElement('div'));           // 左上角空
+for (let c = 1; c <= 8; c++){
+  const d = document.createElement('div'); d.className = 'glab'; d.textContent = c; grid.appendChild(d);
+}
+for (let r = 1; r <= 8; r++){
+  const lab = document.createElement('div'); lab.className = 'glab'; lab.textContent = r; grid.appendChild(lab);
+  for (let c = 1; c <= 8; c++){
+    const d = document.createElement('div'); d.className = 'cell'; grid.appendChild(d);
+    cells.push({el: d, r, c, state: 'todo', det: 0});
+  }
+}
+
+/* ================= 取景窗：合成“荧光蓝底 + 青绿颗粒” ================= */
+const cam = document.getElementById('cam');
+const ctx = cam.getContext('2d');
+let seed = 20261114;
+function rnd(){ seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+
+function drawCam(offset, density){
+  const W = cam.width, H = cam.height;
+  const g = ctx.createLinearGradient(0, 0, W * 0.7, H);
+  g.addColorStop(0, '#0b52c8'); g.addColorStop(0.45, '#0f6ee0'); g.addColorStop(1, '#1ea8d8');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  // 一条淡淡的横向带（真实画面里那道光带）
+  const band = ctx.createLinearGradient(0, H * 0.34, 0, H * 0.46);
+  band.addColorStop(0, 'rgba(120,235,235,0)');
+  band.addColorStop(0.5, 'rgba(150,245,240,.30)');
+  band.addColorStop(1, 'rgba(120,235,235,0)');
+  ctx.fillStyle = band; ctx.fillRect(0, H * 0.34, W, H * 0.12);
+
+  // 颗粒（亮点 + 柔光晕）
+  const n = Math.round(density);
+  for (let i = 0; i < n; i++){
+    const x = rnd() * W, y = (rnd() * H + offset * H) % H;
+    const rad = 4 + rnd() * 8;
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, rad * 2.2);
+    glow.addColorStop(0, 'rgba(190,255,250,.95)');
+    glow.addColorStop(.45, 'rgba(120,230,235,.45)');
+    glow.addColorStop(1, 'rgba(90,200,230,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(x, y, rad * 2.2, 0, 7); ctx.fill();
+  }
+}
+
+/* ================= 演示：跑一轮 S 形扫描 ================= */
+const S = {
+  scanState: document.getElementById('scanState'),
+  done: document.getElementById('done'),
+  barFill: document.getElementById('barFill'),
+  curCell: document.getElementById('curCell'),
+  detSum: document.getElementById('detSum'),
+  badge: document.getElementById('badge'),
+  vFrame: document.getElementById('vFrame'),
+  vDet: document.getElementById('vDet'),
+  vX: document.getElementById('vX'),
+  vY: document.getElementById('vY'),
+  thumbs: document.getElementById('thumbs'),
+  resEmpty: document.getElementById('resEmpty'),
+};
+
+/* 卡片数值统一走这里写（不用 innerHTML） */
+function setCard(id, value, unit){
+  const el = document.getElementById(id);
+  el.textContent = value;
+  if (unit){
+    const u = document.createElement('span');
+    u.className = 'u';
+    u.textContent = unit;
+    el.appendChild(u);
+  }
+}
+
+let detTotal = 0, frames = 0, thumbCount = 0;
+
+function setBadge(text, cls){
+  S.badge.textContent = text;
+  S.badge.className = 'badge ' + cls;
+}
+
+function resetDemo(){
+  detTotal = 0; frames = 0; thumbCount = 0;
+  cells.forEach(c => { c.state = 'todo'; c.det = 0; c.el.className = 'cell'; });
+  S.done.textContent = '0';
+  S.barFill.style.width = '0%';
+  S.detSum.textContent = '检出合计 0 个';
+  S.thumbs.innerHTML = ''; S.thumbs.appendChild(S.resEmpty); S.resEmpty.style.display = '';
+  S.vDet.textContent = '0'; S.vFrame.textContent = '0';
+  S.scanState.textContent = '扫描中';
+  setBadge('扫描中', 'run');
+}
+
+/* S 形顺序：奇数行 c1→c8，偶数行 c8→c1 */
+function sOrder(){
+  const out = [];
+  for (let r = 1; r <= 8; r++){
+    const cols = r % 2 ? [1,2,3,4,5,6,7,8] : [8,7,6,5,4,3,2,1];
+    cols.forEach(c => out.push([r, c]));
+  }
+  return out;
+}
+
+const order = sOrder();
+let step = 0, timer = null;
+
+function tick(){
+  if (step >= order.length){
+    // 一轮结束，停 3 秒再来一遍，方便一直看
+    S.scanState.textContent = '已完成';
+    S.curCell.textContent = '当前格 — 全板已完成';
+    setBadge('已停止', 'stop');
+    clearInterval(timer);
+    setTimeout(startDemo, 3000);
+    return;
+  }
+  const [r, c] = order[step++];
+  const idx = (r - 1) * 8 + (c - 1);
+  const cell = cells[idx];
+
+  // 上一格的“当前”高亮去掉
+  cells.forEach(x => x.el.classList.remove('cur'));
+
+  // 每 11 格来一次“失败”，第 6/14/23… 格里有检出（演示用）
+  const fail = (step === 11);
+  const det = (!fail && step % 7 === 0) ? 1 + (step % 3) : 0;
+  cell.det = det;
+  cell.state = fail ? 'fail' : (det ? 'det' : 'done');
+  cell.el.className = 'cell ' + (cell.state === 'todo' ? '' : cell.state);
+  if (!fail) cell.el.classList.add('cur');
+
+  detTotal += det;
+  frames++;
+
+  S.done.textContent = step;
+  S.barFill.style.width = (step / 64 * 100).toFixed(1) + '%';
+  S.curCell.textContent = `当前格 第 ${r} 行 第 ${c} 列`;
+  S.detSum.textContent = `检出合计 ${detTotal} 个`;
+  S.vFrame.textContent = frames;
+  S.vDet.textContent = detTotal;
+  setCard('vX', ((c - 1) * 2.5).toFixed(2), 'mm');
+  setCard('vY', ((r - 1) * 2.5).toFixed(2), 'mm');
+
+  // 取景窗换一帧（跟着格子位置变）
+  drawCam((r * 0.07 + c * 0.03) % 1, 60 + det * 30);
+
+  // 每 5 格塞一张缩略图
+  if (step % 5 === 0 && thumbCount < 16){
+    if (S.resEmpty.parentNode) S.resEmpty.remove();
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 140;
+    const c2 = cv.getContext('2d');
+    const gg = c2.createLinearGradient(0, 0, 140, 140);
+    gg.addColorStop(0, '#0b52c8'); gg.addColorStop(1, '#1ea8d8');
+    c2.fillStyle = gg; c2.fillRect(0, 0, 140, 140);
+    for (let i = 0; i < 26; i++){
+      const x = Math.random() * 140, y = Math.random() * 140, rad = 1 + Math.random() * 3;
+      c2.fillStyle = 'rgba(190,255,250,.9)';
+      c2.beginPath(); c2.arc(x, y, rad, 0, 7); c2.fill();
+    }
+    const img = new Image();
+    img.src = cv.toDataURL();
+    img.className = 'thumb';
+    S.thumbs.appendChild(img);
+    thumbCount++;
+  }
+}
+
+function startDemo(){
+  resetDemo();
+  step = 0;
+  drawCam(0.1, 80);
+  clearInterval(timer);
+  timer = setInterval(tick, 260);
+}
+
+/* 点按钮也有反应，跟板子上一样 */
+document.getElementById('btnStage').addEventListener('click', startDemo);
+document.getElementById('btnStopScan').addEventListener('click', () => {
+  clearInterval(timer);
+  S.scanState.textContent = '已停止';
+  setBadge('已停止', 'stop');
+  cells.forEach(x => x.el.classList.remove('cur'));
+});
+document.querySelectorAll('#dpad button[data-ax]').forEach(b => {
+  b.addEventListener('click', () => {
+    const ax = b.dataset.ax, d = parseFloat(b.dataset.mm);
+    const id = ax === 'X' ? 'vX' : 'vY';
+    const cur = parseFloat(document.getElementById(id).textContent) || 0;
+    setCard(id, (cur + d).toFixed(2), 'mm');
+  });
+});
+document.getElementById('btnVis').addEventListener('click', () => {
+  document.getElementById('btnVis').classList.add('sel');
+  document.getElementById('btnIr').classList.remove('sel');
+  document.getElementById('modelName').textContent = 'vis_seg.om · 可见光';
+});
+document.getElementById('btnIr').addEventListener('click', () => {
+  document.getElementById('btnIr').classList.add('sel');
+  document.getElementById('btnVis').classList.remove('sel');
+  document.getElementById('modelName').textContent = 'ir_seg.om · 荧光';
+});
+
+startDemo();
+</script>
+</body>
+</html>

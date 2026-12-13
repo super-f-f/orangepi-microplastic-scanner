@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>微塑料显微扫描识别 · 流程与影像变化图</title>
+<style>
+  :root{
+    --bg:#0a0d0e; --panel:#151a1c; --panel2:#1e2528; --line:#2a3335;
+    --tx:#e8ecec; --tx2:#8d999b; --tx3:#616c6e;
+    --acc:#6ea8a0; --ok:#57b487; --warn:#d3a04a; --dgr:#c94232; --pc:#b18ae0;
+    --mono:ui-monospace,SFMono-Regular,"Cascadia Mono",Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--tx);
+    font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--acc)}
+  code,.mono{font-family:var(--mono);font-size:.86em}
+  code{background:#00000055;border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:#cfe3df}
+
+  /* ---------- 头部 ---------- */
+  header{
+    padding:38px 28px 26px;border-bottom:1px solid var(--line);
+    background:radial-gradient(900px 260px at 12% -20%,#1d2b2a 0%,transparent 70%),var(--bg);
+  }
+  h1{margin:0;font-size:24px;letter-spacing:.5px;font-weight:650}
+  h1 span{color:var(--acc)}
+  .sub{margin-top:8px;color:var(--tx2);font-size:13.5px;max-width:1000px}
+  .badges{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px}
+  .badge{font-size:12px;padding:3px 10px;border-radius:999px;border:1px solid var(--line);color:var(--tx2);background:#ffffff08}
+  .badge.b-acc{border-color:#6ea8a055;color:var(--acc);background:#6ea8a012}
+  .badge.b-warn{border-color:#d3a04a55;color:var(--warn);background:#d3a04a12}
+  .badge.b-dgr{border-color:#c9423255;color:var(--dgr);background:#c9423212}
+
+  /* ---------- 导航 ---------- */
+  nav{
+    position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:6px;
+    padding:10px 24px;background:#0a0d0eee;border-bottom:1px solid var(--line);
+    backdrop-filter:blur(8px);
+  }
+  nav a{
+    font-size:12.5px;color:var(--tx2);text-decoration:none;padding:4px 10px;
+    border-radius:6px;border:1px solid transparent;
+  }
+  nav a:hover{color:var(--tx);background:#ffffff0d;border-color:var(--line)}
+  nav .sp{flex:1}
+
+  main{max-width:1180px;margin:0 auto;padding:26px 24px 90px}
+
+  section{margin:0 0 46px}
+  h2{
+    font-size:17px;margin:0 0 6px;display:flex;align-items:center;gap:10px;
+  }
+  h2 .no{
+    font-family:var(--mono);font-size:12px;color:var(--acc);
+    border:1px solid #6ea8a055;background:#6ea8a012;border-radius:6px;padding:1px 7px;
+  }
+  .lead{color:var(--tx2);font-size:13.5px;margin:0 0 18px}
+
+  /* ---------- 卡片/节点 ---------- */
+  .flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
+  .col{flex:1 1 210px;min-width:190px;display:flex;flex-direction:column;gap:8px}
+  .arrow{align-self:center;color:var(--tx3);font-size:18px;padding:0 4px}
+  .node{
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;
+    padding:11px 13px;cursor:pointer;transition:.16s;position:relative;
+  }
+  .node:hover{border-color:#3d4a4c;background:var(--panel2)}
+  .node .t{font-size:13.5px;font-weight:600}
+  .node .f{font-family:var(--mono);font-size:11px;color:var(--tx3);margin-top:3px;word-break:break-all}
+  .node .s{font-size:12px;color:var(--tx2);margin-top:5px}
+  .node.on{border-color:#6ea8a0}
+  .node.on::before{
+    content:"";position:absolute;left:0;top:10px;bottom:10px;width:2px;
+    background:var(--acc);border-radius:2px;
+  }
+  .node.pc.on::before{background:var(--pc)}
+  .node.pc.on{border-color:#b18ae0}
+  .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--acc);margin-right:6px;vertical-align:2px}
+  .node.pc .dot{background:var(--pc)}
+
+  .stage-tag{font-size:10.5px;letter-spacing:.6px;color:var(--tx3);text-transform:uppercase;margin-bottom:4px}
+
+  /* ---------- 展开详情 ---------- */
+  .detail{display:none;margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
+  .open .detail{display:block}
+  .detail ul{margin:6px 0 0;padding-left:18px}
+  .detail li{margin:3px 0;font-size:12.5px;color:var(--tx2)}
+  .detail li b{color:var(--tx)}
+  .io{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+  .io span{
+    font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:5px;
+    background:#00000045;border:1px solid var(--line);color:var(--tx2);
+  }
+  .io span.in{border-color:#6ea8a044;color:#9dcfc7}
+  .io span.out{border-color:#d3a04a44;color:#dfb877}
+
+  /* ---------- 步骤时间轴 ---------- */
+  .steps{position:relative;padding-left:26px}
+  .steps::before{content:"";position:absolute;left:7px;top:6px;bottom:6px;width:1px;background:linear-gradient(var(--acc),#6ea8a022)}
+  .step{position:relative;margin-bottom:12px}
+  .step::before{
+    content:"";position:absolute;left:-24px;top:15px;width:9px;height:9px;border-radius:50%;
+    background:var(--bg);border:2px solid var(--acc);
+  }
+  .step.pc::before{border-color:var(--pc)}
+  .step .body{
+    background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer;transition:.16s;
+  }
+  .step .body:hover{background:var(--panel2);border-color:#3d4a4c}
+  .step .h{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+  .step .idx{font-family:var(--mono);font-size:11px;color:var(--tx3)}
+  .step .name{font-size:14px;font-weight:600}
+  .step .where{font-family:var(--mono);font-size:11.5px;color:var(--acc)}
+  .step.pc .where{color:var(--pc)}
+  .step .what{font-size:12.5px;color:var(--tx2);margin-top:6px}
+  .hl{color:var(--warn)}
+  .hl2{color:var(--acc)}
+
+  /* ---------- 影像状态条 ---------- */
+  .imgs{display:grid;grid-template-columns:repeat(auto-fit,minmax(268px,1fr));gap:14px}
+  .img-card{
+    background:var(--panel);border:1px solid var(--line);border-radius:11px;overflow:hidden;
+    display:flex;flex-direction:column;
+  }
+  .img-card .hd{
+    display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);
+    background:#ffffff05;
+  }
+  .img-card .hd .n{
+    font-family:var(--mono);font-size:11px;color:var(--bg);background:var(--acc);
+    border-radius:4px;padding:0 6px;font-weight:700;
+  }
+  .img-card .hd .nm{font-size:13px;font-weight:600}
+  .canvas{
+    height:118px;display:flex;align-items:center;justify-content:center;position:relative;
+    background:
+      repeating-conic-gradient(#ffffff06 0% 25%, transparent 0% 50%) 50%/16px 16px,
+      #06090a;
+    border-bottom:1px solid var(--line);
+  }
+  .rep{display:flex;flex-wrap:wrap;gap:3px;align-content:center;justify-content:center;padding:10px}
+  .rep i{display:block;width:26px;height:26px;border:1px solid #6ea8a066;border-radius:2px;background:#6ea8a014}
+  .rep.many i{width:14px;height:14px}
+  .rep .g{background:linear-gradient(135deg,#2f7a4a,#57b487);border-color:#57b48788}
+  .big{
+    font-family:var(--mono);font-size:19px;color:#cfe3df;letter-spacing:1px;text-align:center;line-height:1.4;
+  }
+  .big small{display:block;font-size:11px;color:var(--tx3);letter-spacing:0}
+  .shape{font-family:var(--mono);font-size:14px;color:#dfb877}
+  .img-body{padding:11px 13px;font-size:12.5px;color:var(--tx2);flex:1}
+  .img-body .meta{font-family:var(--mono);font-size:11px;color:var(--tx3);margin-top:8px;line-height:1.6}
+
+  /* ---------- 表格 ---------- */
+  .tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+  table{border-collapse:collapse;width:100%;font-size:12.5px;min-width:640px}
+  th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#ffffff06;color:var(--tx2);font-weight:600;font-size:12px;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  td.mono,th.mono{font-family:var(--mono);font-size:11.5px}
+  tbody tr:hover{background:#ffffff04}
+
+  /* ---------- 提示块 ---------- */
+  .note{
+    border-left:3px solid var(--acc);background:#6ea8a00e;border-radius:0 8px 8px 0;
+    padding:11px 14px;font-size:13px;color:#c3d5d2;margin:14px 0;
+  }
+  .note.warn{border-color:var(--warn);background:#d3a04a0e;color:#e0cda6}
+  .note.dgr{border-color:var(--dgr);background:#c942320e;color:#e0b3ac}
+  .note b{color:var(--tx)}
+
+  /* ---------- 文件树 ---------- */
+  pre.tree{
+    background:#06090a;border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    font-family:var(--mono);font-size:12px;color:var(--tx2);overflow-x:auto;line-height:1.75;margin:0;
+  }
+  pre.tree b{color:var(--acc);font-weight:600}
+  pre.tree em{color:var(--warn);font-style:normal}
+
+  footer{
+    border-top:1px solid var(--line);padding:20px 24px;color:var(--tx3);font-size:12px;text-align:center;
+  }
+  .btn{
+    font:inherit;font-size:12px;color:var(--tx2);background:var(--panel);
+    border:1px solid var(--line);border-radius:7px;padding:4px 11px;cursor:pointer;
+  }
+  .btn:hover{color:var(--tx);border-color:#3d4a4c}
+
+  @media (max-width:760px){
+    header{padding:26px 18px 20px}
+    main{padding:18px 16px 70px}
+    .arrow{transform:rotate(90deg);padding:2px 0}
+  }
+  @media print{
+    nav{display:none}
+    body{background:#fff;color:#111}
+    .node,.step .body,.img-card{background:#fff;border-color:#ccc}
+    .detail{display:block}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>微塑料显微扫描识别 · <span>流程与影像变化图</span></h1>
+  <p class="sub">
+    基于本项目现有代码（<code>webapp/</code>、<code>inference/</code>、<code>1201-1129-2优化/tools/</code>）
+    与 <b>1129 第二组</b> 的真实运行记录绘制。虚线框表示“代码里存在、但该批次是否生效未确认”的环节。
+    点击任意节点/步骤可展开细节。
+  </p>
+  <div class="badges">
+    <span class="badge b-acc">板端：Orange Pi AIpro · NPU</span>
+    <span class="badge">PC：离线拼接 / 掩膜重建</span>
+    <span class="badge b-warn">真实数据：4×4 帧 · 2592×1944</span>
+    <span class="badge b-dgr">无人工真值 · 数字≠真实计数</span>
+  </div>
+</header>
+
+<nav>
+  <a href="#overview">① 全景</a>
+  <a href="#click">② 点击拍摄的调用链</a>
+  <a href="#image">③ 影像变化过程</a>
+  <a href="#data">④ 真实运行数据</a>
+  <a href="#switch">⑤ 开关与参数</a>
+  <a href="#files">⑥ 产物清单</a>
+  <a href="#limit">⑦ 已知边界</a>
+  <span class="sp"></span>
+  <button class="btn" id="toggleAll">全部展开</button>
+</nav>
+
+<main>
+
+<!-- ============ ① 全景 ============ -->
+<section id="overview">
+  <h2><span class="no">01</span>全景：两条路线，一次扫描产出三类文件</h2>
+  <p class="lead">
+    点一次「逐格扫描」，板端只做<b>定位 + 逐帧检测 + 落盘</b>；像素级掩膜、目标合并、分类与统计全部在 PC 上重做。
+    这两段必须分开看，否则很容易把「板端框数」和「最终目标数」混成一个口径。
+  </p>
+
+  <div class="flow">
+    <div class="col">
+      <div class="node" onclick="this.classList.toggle('open')">
+        <div class="stage-tag">硬件</div>
+        <div class="t"><span class="dot"></span>载物台 + 相机</div>
+        <div class="f">STM32F103 · DM422C · 3200 脉冲/mm</div>
+        <div class="s">走到格位 → 停稳 → 曝光成帧</div>
+        <div class="detail">
+          <ul>
+            <li>上位机只发<b>毫米</b>命令（<code>MOVE X 2.5</code>），STM32 用硬件定时器出脉冲。</li>
+            <li>开环系统：软件坐标是脉冲换算，<b>不代表物理真的动了</b>，只认画面与限位证据。</li>
+            <li>停稳等待 <code>settle_s</code>（1129 第二组为 1.2 s）后才抓帧。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="node" onclick="this.classList.toggle('open')">
+        <div class="stage-tag">板端 · 板端</div>
+        <div class="t"><span class="dot"></span>逐帧检测</div>
+        <div class="f">scanner.py · model3_fluo.om</div>
+        <div class="s">20 个 640 小块 → 框/分数/类别</div>
+        <div class="detail">
+          <ul>
+            <li>测模型（det）只出框，<b>不出实例掩膜</b>；<code>areas</code> 字段为空数组。</li>
+            <li>分块 640、重叠 128，跨块用 <code>nms_xyxy</code> 去重。</li>
+            <li>实测 20 块合计约 750 ms/帧。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="node" onclick="this.classList.toggle('open')">
+        <div class="stage-tag">落盘</div>
+        <div class="t"><span class="dot"></span>三类文件</div>
+        <div class="f">.jpg / _mark.jpg / .json</div>
+        <div class="s">+ session.json 断点续扫</div>
+        <div class="detail">
+          <ul>
+            <li><code>grid_r01_c01.jpg</code> 原始帧，不画任何东西。</li>
+            <li><code>grid_r01_c01_mark.jpg</code> 叠了框的标注图，<b>只用于人看</b>。</li>
+            <li><code>grid_r01_c01.json</code> 框坐标/分数/类别（后续 PC 端唯一可信输入）。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="arrow">➜</div>
+
+    <div class="col">
+      <div class="node pc" onclick="this.classList.toggle('open')">
+        <div class="stage-tag">PC · 拼接</div>
+        <div class="t"><span class="dot"></span>点集配准拼接</div>
+        <div class="f">tools/stitch_points.py</div>
+        <div class="s">16 帧 → 7531×6911 总图</div>
+        <div class="detail">
+          <ul>
+            <li>荧光帧太暗、SIFT 提不到点，改用<b>颗粒中心</b>做配准：相邻帧同一颗粒的点对差值投票求位移。</li>
+            <li>融合用 Voronoi 最近帧硬缝：每个输出像素只取一帧，保证同颗粒不被重复呈现。</li>
+            <li>1129 第二组：水平边采信 11/12，垂直边 <span class="hl">7/12</span>，其余退机械先验。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="node pc" onclick="this.classList.toggle('open')">
+        <div class="stage-tag">PC · 掩膜</div>
+        <div class="t"><span class="dot"></span>全局掩膜重建</div>
+        <div class="f">tools/rebuild_masks.py</div>
+        <div class="s">总图 → 掩膜 + 目标表 CSV</div>
+        <div class="detail">
+          <ul>
+            <li>不在框里做分割，直接在整张总图上分割一次：<b>像素连通即一个目标</b>，纤维不会被切碎。</li>
+            <li>相对亮度 <code>rel = G / blur(G)</code> 压平帧间亮度差；A 路亮种子 + B 路暗长条双通道。</li>
+            <li>过滤板框线、板外、小噪点、笔直长线。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="node pc" onclick="this.classList.toggle('open')">
+        <div class="stage-tag">PC · 出图</div>
+        <div class="t"><span class="dot"></span>中文编号标注</div>
+        <div class="f">tools/annotate_mask_red.py</div>
+        <div class="s">掩膜 + 红框 + 纤维/颗粒编号</div>
+        <div class="detail">
+          <ul>
+            <li>OpenCV <code>putText</code> 不支持中文，改走 PIL + 微软雅黑。</li>
+            <li>编号规则：先上后下、先左后右，与 CSV 的 <code>code</code> 列一一对应。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note warn">
+    <b>口径提醒：</b>板端框数 → 拼接去重后 543 框 → 掩膜重建后 315 个目标（纤维 36 / 颗粒 279）。
+    这三个数字是<b>同一条链路上的三道不同口径</b>，任何一道都不能直接当作“样本里有这么多塑料”。
+  </div>
+</section>
+
+<!-- ============ ② 点击拍摄 ============ -->
+<section id="click">
+  <h2><span class="no">02</span>重点：点一下「逐格扫描」，到底跑了哪些脚本</h2>
+  <p class="lead">
+    下面是<b>一次点击</b>展开的完整调用链。每步给出真实文件与函数位置（行号对应本仓库当前版本），
+    以及数据在这一步变成了什么。第 7 步之后是「每格重复一次」的内循环。
+  </p>
+
+  <div class="steps" id="stepList">
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">01</span><span class="name">触摸屏 / 网页按下「逐格扫描」</span>
+          <span class="where">touch_ui.py · static/index.html</span>
+        </div>
+        <div class="what">发一个 HTTP POST，不带图像，只带网格参数。</div>
+        <div class="detail">
+          <ul>
+            <li>请求体：<code>{"cols":4,"rows":4,"pitch_mm":5.0,"resume":true,"settle_s":1.2}</code></li>
+            <li>按钮与「连续抓拍」「预览」是不同入口，混用会让摄像头被两个线程抢。</li>
+          </ul>
+          <div class="io"><span class="in">HTTP POST /api/stage/scan</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">02</span><span class="name">后端接管摄像头，挂上抓拍回调</span>
+          <span class="where">webapp/app.py:213 <code>api_stage_scan</code> · :229</span>
+        </div>
+        <div class="what">先停掉预览/连拍线程（独占摄像头），再把 <code>capture_once</code> 作为回调交给扫描器。</div>
+        <div class="detail">
+          <ul>
+            <li><code>_stop_engine_for_stage()</code>：摄像头独占，避免同一设备被两个线程 read。</li>
+            <li>回调签名：<code>on_capture=lambda r, c: ENGINE.capture_once(row=r, col=c)</code></li>
+            <li>此时还<b>没有</b>任何图像产生。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">03</span><span class="name">扫描线程启动：算路线、接续点</span>
+          <span class="where">webapp/stage_controller.py:678 <code>start_scan</code> → :801 <code>_scan_worker</code></span>
+        </div>
+        <div class="what">S 型走法；已完成的格直接跳过（断点续扫）。</div>
+        <div class="detail">
+          <ul>
+            <li>奇数行 <code>c=1→N</code>，偶数行 <code>c=N→1</code>，省掉回程空走。</li>
+            <li>目标坐标：<code>tx=(c-1)×pitch</code>，<code>ty=(r-1)×pitch</code>，单位毫米。</li>
+            <li><code>session_file</code> 里已有的格 → <code>continue</code>，不动电机、不拍照。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">04</span><span class="name">移动到格位 + 停稳等待</span>
+          <span class="where">stage_controller.py:594 <code>goto</code> → :467 <code>move</code> → STM32</span>
+        </div>
+        <div class="what">差量移动，发串口文本命令，等 <code>DONE</code>，再等 <code>settle_s</code> 防拖影。</div>
+        <div class="detail">
+          <ul>
+            <li>串口：<code>MOVE X 2.500</code> / <code>MOVE Y 5.000</code>，115200 8N1。</li>
+            <li>固件 3200 脉冲/mm，走一格 2.5 mm = 8000 脉冲，落在整步边界。</li>
+            <li><span class="hl">「DONE 回来了」只说明脉冲发完了，不代表台子真的动了</span>——这是本项目历史上反复踩的坑。</li>
+          </ul>
+          <div class="io"><span class="in">x_mm, y_mm</span><span class="out">到位 + 稳定画面</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">05</span><span class="name">回调进入抓拍：<code>capture_once</code></span>
+          <span class="where">webapp/scanner.py:564</span>
+        </div>
+        <div class="what">整个「拍摄 → 推理 → 落盘」的入口函数。加 <code>_capture_lock</code>，同一时刻只允许一格在拍。</div>
+        <div class="detail">
+          <ul>
+            <li>开头 <code>_ensure_model()</code> + <code>acl.rt.set_context(...)</code>：ACL context 是线程私有的，不绑定必挂。</li>
+            <li>末尾返回 <code>{det, areas, orig, mark, infer_ms, size, json}</code>，写进 session 的该格记录。</li>
+            <li>任何异常直接抛出，由扫描线程记为 <code>failed</code>，<b>不中断整轮</b>。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">06</span><span class="name">模型就位（只在切换模式时重载）</span>
+          <span class="where">scanner.py:360 <code>_ensure_model</code> · MODEL_TABLE</span>
+        </div>
+        <div class="what">荧光模式加载 <code>model3_fluo.om</code>（det）；可见光模式加载 <code>vis_seg.om</code>（seg）。</div>
+        <div class="detail">
+          <ul>
+            <li>两种模型结构不同（单输出 det / 双输出 seg），切换类型时会释放旧模型的设备内存再建新对象。</li>
+            <li>模型路径写死在 <code>MODEL_TABLE</code>，JSON 里的 <code>model</code> 字段就是这里取的文件名。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">07</span><span class="name">读帧：先连读 4 帧丢掉缓冲</span>
+          <span class="where">scanner.py:564 内 <code>flush=4, flush_gap=0.06</code> · camera.py <code>UsbCamera.read</code></span>
+        </div>
+        <div class="what">UVC 缓冲会滞后，直接抓第一帧容易拿到上一格或运动中的画面。</div>
+        <div class="detail">
+          <ul>
+            <li>连读 4 帧、间隔 60 ms，取最后一帧作为本次结果。</li>
+            <li><code>read()</code> 带 watchdog：2 s 读不出就释放摄像头，下次自动重连。</li>
+            <li>相机协商必须先设 MJPG 再设分辨率，否则 2592×1944 会直接读帧失败。</li>
+          </ul>
+          <div class="io"><span class="out">frame: BGR uint8, 2592×1944×3</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">08</span><span class="name">先推流给界面，再做推理</span>
+          <span class="where">scanner.py:564<br><code>_latest_annotated = frame.copy()</code></span>
+        </div>
+        <div class="what">读帧后立刻更新预览，不等推理完成——否则扫描时界面会一顿一顿。</div>
+        <div class="detail">
+          <ul>
+            <li>推理完再更新一次（这次是带框图），用户看到的最终是标注图。</li>
+            <li><code>/api/frame</code> 走的就是 <code>_latest_annotated</code>。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">09</span><span class="name">进入推理总控</span>
+          <span class="where">scanner.py:478 <code>_infer_frame</code></span>
+        </div>
+        <div class="what">按 <code>kind</code> 分流：det 走分块推理，seg 走整图 letterbox。荧光是 det。</div>
+        <div class="detail">
+          <ul>
+            <li>连续抓拍（<code>_loop</code>）与逐格抓拍（<code>capture_once</code>）<b>共用这一段</b>，所以预览能认出来的，扫描也能。</li>
+            <li>若 <code>SCAN_SEG=1</code> 会额外做逐框局部分割（约多 600 ms/帧）；本项目默认关闭，面积交 PC。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">10</span><span class="name">切块 + 通道处理 + 归一化</span>
+          <span class="where">scanner.py:392 <code>_tile_infer_det</code> · :135 <code>_tile_starts</code> · :109/:118 csc</span>
+        </div>
+        <div class="what">2592×1944 切成 <b>5×4=20</b> 个 640×640 小块（步长 512，重叠 128），每块单独转张量。</div>
+        <div class="detail">
+          <ul>
+            <li><code>_tile_starts</code> 保证末块贴边（如 x=1952），所以这批图正好无补边。</li>
+            <li><code>_resolve_csc</code> 的 auto 判据：原图 <b>R 均值 &lt; 20 且 B 均值 &gt; 200</b> → 走 <code>g3</code>（取 G 通道复制三通道），否则 <code>rgb</code>。</li>
+            <li>必须看原图判断，不能看 letterbox 后带灰边（114）的画布——灰边会把均值拉回中性。</li>
+            <li>张量：<code>[1,3,640,640]</code> float32，值域 0~1。</li>
+          </ul>
+          <div class="io"><span class="in">640×640×3 uint8</span><span class="out">[1,3,640,640] float32</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">11</span><span class="name">NPU 前向（每块一次）</span>
+          <span class="where">inference/infer_batch.py:98 <code>YOLOInference.inference</code></span>
+        </div>
+        <div class="what">ACL 把张量拷进设备内存、执行模型、拷回输出。</div>
+        <div class="detail">
+          <ul>
+            <li>荧光模型输出 <code>[1,6,8400]</code>：4 个框坐标 + 1 个置信度 + 1 个类别。</li>
+            <li>20 块合计约 750 ms（≈37 ms/块），与 JSON 的 <code>infer_ms</code> 一致。</li>
+          </ul>
+          <div class="io"><span class="out">[1,6,8400] float32</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">12</span><span class="name">后处理：阈值 → 坐标还原 → 跨块 NMS</span>
+          <span class="where">webapp/inference/yolo_postprocess.py:43 <code>postprocess</code> · <code>nms_xyxy</code></span>
+        </div>
+        <div class="what"><code>conf=0.25 / iou=0.45</code> 过滤，再把块内坐标加回 <code>(x0,y0)</code> 得到原图坐标。</div>
+        <div class="detail">
+          <ul>
+            <li>块内后处理传 <code>ratio=1.0, dw=dh=0</code>（块本身就是 640）；只有整图路径才用 letterbox 的 ratio。</li>
+            <li>重叠区被相邻两块重复检出的框，用按类别的全局 <code>nms_xyxy</code> 消掉。</li>
+          </ul>
+          <div class="io"><span class="out">boxes/scores/clses（原图坐标）</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">13</span><span class="name">长框按亮度剖面切成小方框</span>
+          <span class="where">scanner.py:216 <code>split_long_boxes</code> · :161 <code>_split_by_signal</code></span>
+        </div>
+        <div class="what">默认 <code>SCAN_SPLIT=1</code>：长宽比 &gt; 1.5 的框，沿长边按 <code>p95</code> 亮度找“真的有点”的区间，切成边长=短边的方框；整条没信号则丢弃。</div>
+        <div class="detail">
+          <ul>
+            <li>为什么不等分：计数板底边是连续亮线，等分会切出一排<b>空框</b>，PC 端会把空框当颗粒。</li>
+            <li>注释明确写着：框只用于<b>定位</b>，面积由 PC 掩膜算，所以拆框不丢信息。</li>
+            <li><span class="hl">注意：</span>1129 JSON 的时间是 2026-11-29，与这段代码同期；但仅凭当前默认值<b>无法确认</b>该批次运行时环境变量与实际板端版本，所以“小方块全是拆框造成的”不能直接断言。</li>
+          </ul>
+          <div class="io"><span class="in">1 个长框</span><span class="out">N 个方框（或 0）</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">14</span><span class="name">画标注图</span>
+          <span class="where">yolo_postprocess.py:123 <code>draw_detections</code></span>
+        </div>
+        <div class="what">在 <code>frame.copy()</code> 上画框；默认 <code>SCAN_LABEL=0</code>，<b>只画黄框不写字</b>。</div>
+        <div class="detail">
+          <ul>
+            <li>原因：扫描现场看的是“有没有框住”，写字会挡住颗粒；类别和分数都在 JSON 里。</li>
+            <li>要恢复文字标签：<code>export SCAN_LABEL=1</code>。</li>
+            <li>原图 <code>frame</code> 本身不动，标注是另一份副本。</li>
+          </ul>
+          <div class="io"><span class="out">annotated（2592×1944×3）</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">15</span><span class="name">落盘三件套</span>
+          <span class="where">scanner.py:564 尾部 <code>cv2.imwrite</code> · :634 <code>_dump_frame_json</code></span>
+        </div>
+        <div class="what">原图、标注图、结构化 JSON 同名不同后缀；JSON 用 <code>os.replace</code> 原子替换。</div>
+        <div class="detail">
+          <ul>
+            <li><code>grid_r01_c01.jpg</code>：<code>cv2.imwrite(frame)</code>，<b>JPEG 有损</b>。</li>
+            <li><code>grid_r01_c01_mark.jpg</code>：<code>cv2.imwrite(annotated)</code>，只给人看。</li>
+            <li><code>grid_r01_c01.json</code>：<code>tag/row/col/ts/size/mode/kind/model/csc/conf/iou/infer_ms/boxes/scores/clses/areas</code>。</li>
+            <li>不识别时（<code>SCAN_INFER=0</code>）：不写 mark，<code>mark</code> 指回原图，JSON 写空框。</li>
+          </ul>
+          <div class="io"><span class="out">.jpg</span><span class="out">_mark.jpg</span><span class="out">.json</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">16</span><span class="name">登记该格 → 存 session → 下一格</span>
+          <span class="where">stage_controller.py:833 · :778 <code>_save_session</code></span>
+        </div>
+        <div class="what">把回调返回值并进该格记录，<b>每格都整份重写</b> <code>scan_session.json</code>（原子替换）。</div>
+        <div class="detail">
+          <ul>
+            <li>断电/急停/崩溃后可续扫：已完成的格不再移动、不再拍。</li>
+            <li>某一格失败只记 <code>failed</code> 和 <code>error</code>，整轮继续。</li>
+          </ul>
+          <div class="io"><span class="out">scan_session.json</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="step pc">
+      <div class="body" onclick="this.closest('.step').classList.toggle('open')">
+        <div class="h">
+          <span class="idx">17</span><span class="name">回到 PC：拼接 → 掩膜 → 编号</span>
+          <span class="where">stitch_points.py → rebuild_masks.py → annotate_mask_red.py</span>
+        </div>
+        <div class="what">板端交付的是“原图 + 框”，PC 侧重新做一遍像素级的事，产出可看的图和可统计的表。</div>
+        <div class="detail">
+          <ul>
+            <li>拼接：用 JSON 里的颗粒中心做点集配准 → <code>总拼接_去重.png</code>。</li>
+            <li>重建：在总图上全局分割 → <code>重建_掩膜.png</code> + <code>重建_目标表.csv</code>（含 <code>n_boxes</code> 碎片化溯源列）。</li>
+            <li>标注：PIL 画红框 + 中文类别编号 → <code>重建_掩膜_红框汉字编号.png</code>。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<!-- ============ ③ 影像变化 ============ -->
+<section id="image">
+  <h2><span class="no">03</span>影像变化过程：一张照片在链路里被改成了什么</h2>
+  <p class="lead">
+    按实际数据流转顺序排列。卡片里的尺寸与数值都取自 1129 第二组的真实记录（<code>size: [2592,1944]</code>、<code>infer_ms≈750</code>、16 帧 784 框、重建 315 目标）。
+  </p>
+
+  <div class="imgs">
+
+    <div class="img-card">
+      <div class="hd"><span class="n">A</span><span class="nm">相机原始帧</span></div>
+      <div class="canvas"><div class="big">2592 × 1944<small>BGR uint8 · 3 通道 · MJPG 解码</small></div></div>
+      <div class="img-body">
+        连读 4 帧后取最后一帧，避免 UVC 缓冲滞后与运动拖影。
+        <div class="meta">来源：UsbCamera.read()
+落盘：grid_r01_c01.jpg（JPEG 有损）
+本帧：模型输入的唯一依据</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">B</span><span class="nm">切 20 个 640 小块</span></div>
+      <div class="canvas"><div class="rep many">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div></div>
+      <div class="img-body">
+        X 起点 <code>0/512/1024/1536/1952</code>，Y 起点 <code>0/512/1024/1304</code>；步长 512 = 640 − 128，重叠 20%。
+        <div class="meta">函数：_tile_infer_det / _tile_starts
+每块：640×640×3
+为什么切：整图缩到 640 会把小颗粒糊掉（实测 20 → 45）</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">C</span><span class="nm">通道处理</span></div>
+      <div class="canvas"><div class="big">G → G → G<small>auto 判据命中 → 模式 g3</small></div></div>
+      <div class="img-body">
+        <code>auto</code> 规则：原图 R 均值 &lt; 20 且 B 均值 &gt; 200（荧光异常白平衡）就取 G 通道复制三通道，否则走 RGB。
+        <div class="meta">函数：_resolve_csc:109 / _apply_csc:118
+可选：rgb | bgr | gray | g3 | clahe
+1129 JSON 记录 csc=auto（实际生效值未单独落库）</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">D</span><span class="nm">模型张量</span></div>
+      <div class="canvas"><div class="shape">[1, 3, 640, 640] float32</div></div>
+      <div class="img-body">
+        HWC → CHW，连续内存，除以 255 归一到 0~1 后送 NPU。
+        <div class="meta">分块路径不做 letterbox（块已是 640）
+整图路径才做 letterbox + 114 灰边
+不足 640 的末块用 114 补齐</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">E</span><span class="nm">NPU 输出</span></div>
+      <div class="canvas"><div class="shape">[1, 6, 8400]</div></div>
+      <div class="img-body">
+        4 个框坐标 + 1 个置信度 + 1 个类别，每块一份输出，共 20 份。
+        <div class="meta">耗时：≈750 ms/帧（20 块合计）
+≈37 ms/块</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">F</span><span class="nm">阈值 + 坐标还原</span></div>
+      <div class="canvas"><div class="big">conf 0.25 · iou 0.45<small>块内坐标 + (x0, y0)</small></div></div>
+      <div class="img-body">
+        先块内过滤，再加回块原点得到原图坐标，最后按类别做跨块 NMS 去重。
+        <div class="meta">函数：postprocess:43 / nms_xyxy
+输出：boxes / scores / clses
+1129 r01c01：91 框（纤维 61 / 颗粒 30）</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">G</span><span class="nm">长框切方框</span></div>
+      <div class="canvas"><div class="rep">
+        <i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i>
+      </div></div>
+      <div class="img-body">
+        沿长边求 <code>p95</code> 亮度，只给超过“背景 + 35”的连续区间出方框；整条没信号则整框丢弃。
+        <div class="meta">函数：split_long_boxes:216 / _split_by_signal:161
+开关：SCAN_SPLIT（默认 1）、SCAN_SPLIT_ASPECT 1.5
+效果：一根长条 → 一串小方框，这是“小方块”的可见来源之一</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">H</span><span class="nm">标注图</span></div>
+      <div class="canvas"><div class="big">2592 × 1944<small>frame.copy() + 黄框（默认不写字）</small></div></div>
+      <div class="img-body">
+        原图不改，标注在副本上画。框是唯一的可视化证据，面积不在这里算。
+        <div class="meta">函数：draw_detections:123
+落盘：grid_r01_c01_mark.jpg
+SCAN_LABEL=1 才写类别与置信度</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">I</span><span class="nm">结构化结果</span></div>
+      <div class="canvas"><div class="shape">{ boxes, scores, clses }</div></div>
+      <div class="img-body">
+        这是 PC 端唯一可信的输入：框在帧内坐标下，带类别与分数，可复算、可回溯。
+        <div class="meta">函数：_dump_frame_json:634
+注意：areas 为空数组（det 模型不出掩膜）
+原子写：tmp + os.replace</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">J</span><span class="nm">拼接总图</span></div>
+      <div class="canvas"><div class="big">7531 × 6911<small>Voronoi 最近帧硬缝</small></div></div>
+      <div class="img-body">
+        用颗粒中心做点集配准求步距（X≈1645.5 px，Y≈1654.9 px），再按全局位置摆放融合。
+        <div class="meta">脚本：tools/stitch_points.py
+采信：水平 11/12，垂直 7/12
+未采信边 = 机械先验摆放，未经特征验证</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">K</span><span class="nm">全局掩膜 + 目标表</span></div>
+      <div class="canvas"><div class="rep">
+        <i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i>
+      </div></div>
+      <div class="img-body">
+        在整张总图上分割一次：<code>rel = G / blur(G)</code>，A 路亮种子保边界、B 路暗长条补纤维。
+        <div class="meta">脚本：tools/rebuild_masks.py
+结果：315 目标（纤维 36 / 颗粒 279）
+来源：通道 A 309、通道 B 6
+标定：333.52 px/mm（板框实测，本批次）</div>
+      </div>
+    </div>
+
+    <div class="img-card">
+      <div class="hd"><span class="n">L</span><span class="nm">最终展示图</span></div>
+      <div class="canvas"><div class="big">红框 + 中文编号<small>纤维3 / 颗粒127</small></div></div>
+      <div class="img-body">
+        从掩膜与 CSV 读类别、类内编号、外接框再绘制；编号与 CSV 的 <code>code</code> 一一对应。
+        <div class="meta">脚本：tools/annotate_mask_red.py
+底图：重建_掩膜.png
+这是展示口径，不是逐个体复核结论</div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="note">
+    <b>一句话概括影像变化：</b>大图 → 切成小块 → 换成模型认识的颜色空间 → 变成张量 →
+    出一堆框 → 还原到原图坐标 → 长框切成方框 → 画出标注 → 只把框和分数存成 JSON。
+    像素级的“这个目标到底多大”在板端<b>没有</b>被算过，全部留给 PC 的掩膜重建。
+  </div>
+</section>
+
+<!-- ============ ④ 真实数据 ============ -->
+<section id="data">
+  <h2><span class="no">04</span>真实运行数据（1129 第二组）</h2>
+  <p class="lead">以下是仓库里能直接核对到的数字，其他日期的批次不能直接套用。</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr><th>项目</th><th class="mono">值</th><th>来源 / 口径</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>采集</td><td class="mono">4 行 × 4 列 = 16 帧</td><td><code>scan_session.json</code></td></tr>
+        <tr><td>名义步距 / 实际步距</td><td class="mono">5.0 mm / 1645.5 px（X）、1654.9 px（Y）</td><td>点集配准报告；两轴比 1.0057</td></tr>
+        <tr><td>单帧尺寸</td><td class="mono">2592 × 1944</td><td>每份 JSON 的 <code>size</code></td></tr>
+        <tr><td>模型 / 类型</td><td class="mono">model3_fluo.om · det</td><td>JSON <code>model</code>/<code>kind</code></td></tr>
+        <tr><td>阈值</td><td class="mono">conf 0.25 · iou 0.45</td><td>JSON <code>conf</code>/<code>iou</code></td></tr>
+        <tr><td>单帧推理耗时</td><td class="mono">742 ~ 758 ms</td><td>16 帧 <code>infer_ms</code></td></tr>
+        <tr><td>16 帧原始框总数</td><td class="mono">784</td><td>各帧 <code>boxes</code> 长度求和</td></tr>
+        <tr><td>每帧框数范围</td><td class="mono">19（r4c3）~ 91（r1c1）</td><td>同上；纤维标注框 0~61</td></tr>
+        <tr><td>拼接去重后</td><td class="mono">543 框</td><td>重建报告“框级流程 Voronoi 去重后”</td></tr>
+        <tr><td>掩膜重建目标</td><td class="mono">315（纤维 36 / 颗粒 279）</td><td><code>重建_目标表.csv</code> 与报告</td></tr>
+        <tr><td>碎片化证据</td><td class="mono">47 串、最长 44 框；单目标最多吞并 12 框</td><td>重建报告第四节</td></tr>
+        <tr><td>当量直径</td><td class="mono">中位 121.5 µm（p10 74.8 / p90 172.6）</td><td>依赖 333.52 px/mm 标定，只对本批次有效</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note dgr">
+    <b>不能从这些数字得出的结论：</b>真实目标数、检出率、准确率、漏检率、重复率、粒径分布。
+    因为<b>没有任何人工逐个体标注的真值</b>，而且 315 里明确包含“板端没检出、重建补回来的纤维”（<code>n_boxes=0</code>），
+    以及暗区可能残留的噪点。这些只能靠回原帧抽检，不能靠总数推断。
+  </div>
+</section>
+
+<!-- ============ ⑤ 开关 ============ -->
+<section id="switch">
+  <h2><span class="no">05</span>决定结果的开关与参数</h2>
+  <p class="lead">这些值决定了板端落盘的内容。历史上出现过“改了代码但板子上跑的是旧版/没设环境变量”的情况，所以复现时必须连同环境一起记录。</p>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr><th class="mono">开关 / 参数</th><th class="mono">默认</th><th>作用</th><th>影响哪一步</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="mono">SCAN_INFER</td><td class="mono">1</td><td>板端是否推理；关掉后只存原图，JSON 写空框</td><td>07 ~ 15</td></tr>
+        <tr><td class="mono">SCAN_CSC</td><td class="mono">auto</td><td>通道处理：rgb / bgr / gray / g3 / clahe；auto 按原图均值判</td><td>10</td></tr>
+        <tr><td class="mono">SCAN_SPLIT</td><td class="mono">1</td><td>长框按亮度剖面切成小方框；0 = 保留原始长框</td><td>13</td></tr>
+        <tr><td class="mono">SCAN_SPLIT_ASPECT</td><td class="mono">1.5</td><td>长宽比超过此值才考虑拆分</td><td>13</td></tr>
+        <tr><td class="mono">SCAN_SIGNAL_GAP</td><td class="mono">35</td><td>亮度剖面高出背景多少灰阶才算“有信号”</td><td>13</td></tr>
+        <tr><td class="mono">SCAN_LABEL</td><td class="mono">0</td><td>标注图是否写类别与置信度文字</td><td>14</td></tr>
+        <tr><td class="mono">SCAN_SEG</td><td class="mono">0</td><td>荧光是否做逐框局部分割（多约 600 ms/帧）</td><td>09</td></tr>
+        <tr><td class="mono">conf / iou</td><td class="mono">0.25 / 0.45</td><td>置信度与 NMS 阈值</td><td>12</td></tr>
+        <tr><td class="mono">tile / overlap</td><td class="mono">640 / 128</td><td>分块尺寸与重叠（决定 20 块与 20% 重叠）</td><td>10 ~ 12</td></tr>
+        <tr><td class="mono">CAM_FOURCC / CAM_W / CAM_H</td><td class="mono">MJPG / 1280 / 720</td><td>采集协商；1129 批次实际是 2592×1944</td><td>07</td></tr>
+        <tr><td class="mono">settle_s</td><td class="mono">1.2（本次请求）</td><td>到位后停稳再拍</td><td>04</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note warn">
+    <b>已确认的事实 + 未确认的推断，要分开说：</b>
+    代码层面 <code>SCAN_SPLIT</code> 默认 1，并且 <code>_split_by_signal</code> 会把长框切成一串方框；
+    1129 的 JSON 里确实能看到大量坐标高度相似、沿一条带子连续排列的框。
+    但 JSON 只记录了 <code>csc</code>，<b>没有记录 SCAN_SPLIT 的实际取值</b>，
+    所以“这一批的小方块有多少来自拆框、多少来自分块重叠、多少来自模型本身”目前无法定量分配。
+  </div>
+</section>
+
+<!-- ============ ⑥ 产物 ============ -->
+<section id="files">
+  <h2><span class="no">06</span>产物清单：每一步留下什么文件</h2>
+
+<pre class="tree"><b>板端</b>  out/ir/                             ← 荧光扫描输出目录
+  <em>grid_r01_c01.jpg</em>                     原始帧（不画任何东西，测量只认它）
+  <em>grid_r01_c01_mark.jpg</em>                标注图（画了框，只给人看）
+  <em>grid_r01_c01.json</em>                    框/分数/类别/conf/iou/model/infer_ms
+  <em>scan_session.json</em>                    网格参数 + 每格登记（断点续扫依据）
+
+<b>PC 端</b>  1129实验/第二组/04_拼接/
+  <em>总拼接_去重.png</em>                      7531×6911，Voronoi 硬缝
+  <em>拼接报告.txt</em>                         步距、采信边数、未采信边说明
+
+<b>PC 端</b>  1201-1129-2优化/
+  01_诊断_亮度标定/<em>亮度标定报告.txt</em>      rel / G 的分位数，阈值推荐
+  02_总图/<em>重建_掩膜.png</em>                 二值掩膜（黑底白目标）
+  02_总图/<em>重建_去重总图.png</em>             无框总图
+  02_总图/<em>重建_掩膜_红框汉字编号.png</em>    最终展示图（红框 + 纤维/颗粒编号）
+  03_局部对比/<em>对比1_*_吞并12框.jpg</em>      左：一串板端框　右：1 个重建目标
+  04_表格/<em>重建_目标表.csv</em>              315 行，含 code / cat / eq_d_um / n_boxes
+  05_报告/<em>重建报告.txt</em>                  参数、剔除明细、碎片化统计
+</pre>
+
+  <div class="note">
+    <b>看图方法：</b>要判断问题出在哪一环，就看 <code>03_局部对比</code> 里的左右对照图——
+    左边是板端框（一串方块），右边是掩膜重建后的同一位置（一个目标）。
+    左右不一致的地方，就是“框级口径”和“像素级口径”分歧的位置。
+  </div>
+</section>
+
+<!-- ============ ⑦ 边界 ============ -->
+<section id="limit">
+  <h2><span class="no">07</span>这张流程图不代表什么</h2>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr><th>容易误读的点</th><th>实际情况</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>“框住了就是检出了”</td>
+          <td>框是模型的输出，没有人工真值就不知道这些框对不对。1129 的 91 框里含大量沿亮带连续的框。</td>
+        </tr>
+        <tr>
+          <td>“315 个就是样本里的微塑料数”</td>
+          <td>315 是<b>算法目标</b>，含重建补回项与可能的暗区噪点；只能算展示与统计口径。</td>
+        </tr>
+        <tr>
+          <td>“板端出了掩膜”</td>
+          <td>板端 det 模型只出框，<code>areas</code> 为空。掩膜是 PC 在总图上重算的。</td>
+        </tr>
+        <tr>
+          <td>“拼图是严丝合缝的”</td>
+          <td>1129 垂直边只采信 7/12，其余按机械格点先验摆放；接缝处的目标位置未经特征验证。</td>
+        </tr>
+        <tr>
+          <td>“纤维 36 个都是真纤维”</td>
+          <td>部分 <code>n_boxes=0</code>（板端没检出、重建补回来的），机器无法区分纤维与划痕/杂质，需回原帧抽查。</td>
+        </tr>
+        <tr>
+          <td>“140× 倍率是实测的”</td>
+          <td>这是老师提供的信息，物镜/相机接口倍率/有效视野与 µm/px 均未独立核实。</td>
+        </tr>
+        <tr>
+          <td>“提高倍率/换模型就能解决”</td>
+          <td>成像不清、尺度不足、预处理不匹配、后处理断裂、拼接错位都可能造成同样的现象，需分层排查。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note dgr">
+    <b>下一步（离线可做，不需要设备）：</b>
+    ① 把 16 份 JSON 的 <code>csc / model / 框数 / 类别 / 分数</code> 汇总成一张表，看异常集中在哪里；
+    ② 用 <code>03_局部对比</code> 与 <code>06_核对图</code> 挑 2~3 处做现象分类（框碎片化 / 掩膜噪声 / 拼接疑点）；
+    ③ 抽查 CSV 里 <code>n_boxes=0</code> 与高 <code>n_boxes</code> 的极端样本，回原始帧对照；
+    ④ 需要复现时输出到新目录，先跑基线，不为凑 315 调参。
+  </div>
+</section>
+
+</main>
+
+<footer>
+  微塑料显微扫描识别 · 流程与影像变化图　|　依据项目现有代码与 1129 第二组真实记录绘制　|　标注“未确认”的项以实际现场为准
+</footer>
+
+<script>
+  document.getElementById('toggleAll').addEventListener('click', function(){
+    var all = document.querySelectorAll('.node, .step');
+    var anyClosed = Array.prototype.some.call(all, function(n){ return !n.classList.contains('open'); });
+    all.forEach(function(n){ n.classList.toggle('open', anyClosed); });
+    this.textContent = anyClosed ? '全部收起' : '全部展开';
+  });
+
+  // 目标跳转高亮
+  document.querySelectorAll('nav a').forEach(function(a){
+    a.addEventListener('click', function(){
+      document.querySelectorAll('.step').forEach(function(s){ s.classList.remove('focus'); });
+    });
+  });
+</script>
+
+</body>
+</html>

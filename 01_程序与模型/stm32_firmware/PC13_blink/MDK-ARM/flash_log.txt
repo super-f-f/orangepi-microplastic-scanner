@@ -1,0 +1,4 @@
+Load "C:\\Desktop\\gongke\\orangepi_2026_0803\\stm32_firmware\\PC13_blink\\MDK-ARM\\Obj\\Project.axf" 
+ST-LINK USB communication error
+Error: Flash Download failed  -  Target DLL has been cancelled
+Flash Load finished at 20:20:39
