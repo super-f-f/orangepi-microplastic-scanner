@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101719">
+  <meta name="theme-color" content="#ffffff">
   <title>显微扫描 · 拼接工作台</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
 </head>
@@ -29,11 +29,10 @@
 
       <section class="hero-row">
         <div>
-          <div class="eyebrow"><span class="eyebrow-rule"></span>MICROPLASTIC · IMAGE WORKFLOW</div>
+          <div class="eyebrow"><span class="eyebrow-rule"></span>微塑料 · 显微影像分析</div>
           <h1>显微扫描<span>拼接工作台</span></h1>
           <p class="hero-copy">连接香橙派完成扫描，安全回传后继续拼接与结果核对。</p>
         </div>
-        <div class="hero-meta"><span class="meta-label">工作流程</span><strong>01 <i>/</i> 03</strong><small>扫描 · 回传 · 处理</small></div>
       </section>
 
       <nav class="page-switch" role="tablist" aria-label="软件页面">
@@ -53,7 +52,7 @@
         </div>
         <div class="device-grid">
           <div class="device-preview-wrap">
-            <img id="device-preview" class="device-preview" src="" alt="香橙派实时画面">
+            <img id="device-preview" class="device-preview" alt="香橙派实时画面">
             <div class="device-preview-empty" id="device-preview-empty"><strong>等待连接设备</strong><span>连接同一 Wi-Fi 下的香橙派后显示实时画面</span></div>
             <div class="device-position" id="device-position">载物台位置：—</div>
           </div>
@@ -79,7 +78,7 @@
                 <label>步距 mm<input id="scan-pitch" type="number" value="2.3" min="0.1" max="20" step="0.1"></label>
               </div>
               <div class="scan-action-row">
-                <button class="primary-button" id="scan-start" type="button">开始新扫描</button>
+                <button class="primary-button" id="scan-start" type="button" disabled>开始新扫描</button>
                 <button class="stop-button" id="scan-stop" type="button" disabled>停止扫描</button>
               </div>
               <div class="device-progress"><div><span id="device-progress-label">等待扫描</span><strong id="device-progress-value">0 / 0</strong></div><div class="progress-track"><span id="device-progress-bar"></span></div></div>
@@ -96,7 +95,7 @@
           <div><span class="panel-kicker">步骤 01 · 扫描批次</span><h2>回传到电脑</h2><p id="processing-scan-state">先在“香橙派控制”页连接设备并完成扫描。</p></div>
           <button class="secondary-button" id="scan-pull" type="button" disabled>回传最近扫描</button>
         </div>
-        <div class="transfer-status" id="transfer-status">扫描照片将保存到 `02_实验数据/板端回传/`；回传完成后会自动检查批次。</div>
+        <div class="transfer-status" id="transfer-status">回传目录为 02_实验数据/板端回传/，保存后自动预检。</div>
       </section>
 
       <div class="content-grid">
@@ -113,7 +112,7 @@
             <input id="batch-path" type="text" spellcheck="false" value="{{ sample_path }}" placeholder="粘贴批次文件夹路径">
             <button class="browse-button" id="browse-button" type="button" title="打开系统文件夹选择器">选择文件夹</button>
           </div>
-          <div class="quick-row"><span>快速开始</span><button id="sample-button" type="button">载入 1129 荧光样例 <span>↗</span></button></div>
+          <div class="quick-row"><button id="probe-button" type="button">检查批次</button><button id="sample-button" type="button" {% if not sample_path %}hidden{% endif %}>载入 1129 荧光样例 ↗</button></div>
 
           <div class="preflight" id="preflight-card">
             <div class="preflight-title"><span class="preflight-light"></span><strong id="preflight-title">等待预检</strong><span class="preflight-hint" id="preflight-hint">确认后开始读取</span></div>
@@ -125,9 +124,33 @@
             <div class="source-paths" id="source-paths"><span>原图目录</span><code id="images-source">尚未识别</code><span>会话文件</span><code id="session-source">尚未识别</code></div>
           </div>
 
-          <div class="notice-line"><span>i</span><p>预检仅读取目录与元数据。拼接结果会写入新的独立输出文件夹。</p></div>
+          <form id="options">
+            <label for="preset">处理方式 <span id="mode-label"></span></label>
+            <select id="preset">
+              <option value="fluorescence">拼接与掩膜 · 1129 荧光预设</option>
+              <option value="custom">拼接与掩膜 · 自定义荧光参数</option>
+              <option value="stitch">仅拼接 · 跳过掩膜</option>
+            </select>
+            <p id="preset-help"></p>
+            <details id="settings">
+              <summary>荧光参数与标定</summary>
+              <fieldset id="fields" disabled>
+                {% for key, spec in fields.items() %}
+                <label>{{ spec[0] }}
+                  {% if key == 'classes' %}
+                  <select name="classes"><option value="2">2 类</option><option value="4">4 类</option></select>
+                  {% else %}
+                  <input type="number" name="{{ key }}" min="{{ spec[1] }}" max="{{ spec[2] }}" step="{{ spec[3] }}" value="{{ defaults.get(key, '') }}" {% if key != 'px_per_mm' %}required{% else %}placeholder="自动估算"{% endif %}>
+                  {% endif %}
+                </label>
+                {% endfor %}
+              </fieldset>
+              <p>手动标定优先。留空时按板框边长估算，未检出板框时参考本轮步距。小点过滤也会影响最终计数。</p>
+            </details>
+          </form>
           <button class="primary-button" id="run-button" type="button" disabled><span class="button-icon">✳</span><span id="run-button-label">开始拼接去重</span><span class="button-arrow">→</span></button>
           <div class="privacy-note"><span class="lock-icon">▣</span>本机处理 · 不上传图像 · 不改动原始文件</div>
+          <div class="history"><label for="history">查看历史结果</label><select id="history"><option value="">选择运行记录</option></select></div>
         </section>
 
         <section class="panel results-panel">
@@ -136,13 +159,12 @@
             <div class="result-actions"><span class="status-pill" id="status-pill"><i></i><span>待机</span></span><button class="icon-button" id="open-output" type="button" title="打开输出文件夹" disabled>▱</button></div>
           </div>
 
-          <div class="result-tabs" role="tablist">
+          <p id="result-source" hidden></p>
+          <div class="result-tabs" role="tablist" aria-label="结果图">
             <button class="result-tab selected" data-view="total" role="tab" type="button">去重总图<span class="tab-mark"></span></button>
             <button class="result-tab" data-view="mask" role="tab" type="button">纯掩膜图</button>
             <button class="result-tab" data-view="boxed" role="tab" type="button">原图红框编号</button>
             <button class="result-tab" data-view="labeled" role="tab" type="button">掩膜红框汉字编号</button>
-            <span class="tab-spacer"></span><span class="resolution-label" id="resolution-label">等待运行</span>
-            <a class="icon-button zoom-link disabled" id="zoom-link" href="#" target="_blank" rel="noopener" title="新窗口查看大图">⤢</a>
           </div>
 
           <div class="preview-stage" id="preview-stage">
@@ -152,10 +174,15 @@
               <strong>等待一轮扫描</strong><span>完成预检后开始拼接，这里会显示全景结果</span>
             </div>
             <img class="panorama hidden" id="panorama" alt="显微扫描拼接全景预览">
-            <div class="image-caption hidden" id="image-caption"><span><i></i><span id="image-caption-title">Voronoi 最近帧去重</span></span><span id="image-caption-note">原始像素比例预览</span></div>
             <div class="busy-overlay hidden" id="busy-overlay"><div class="busy-spinner"></div><strong id="busy-title">正在拼接</strong><span id="busy-copy">正在处理扫描图像…</span></div>
           </div>
 
+          <div class="image-tools"><span id="resolution-label">等待运行</span>
+            <a id="coordinate" hidden target="_blank" rel="noopener">核对坐标 ↗</a>
+            <a id="zoom-link" hidden target="_blank" rel="noopener">查看大图 ↗</a>
+            <a id="save-image" hidden download>下载当前图</a>
+          </div>
+          <div id="result-note" role="status" hidden></div>
           <div class="run-progress hidden" id="run-progress"><div class="progress-track"><span id="progress-bar"></span></div><div><strong id="progress-message">准备中</strong><span id="progress-value">0%</span></div></div>
 
           <div class="summary-row" id="summary-row">
@@ -167,6 +194,22 @@
         </section>
       </div>
 
+      <section class="panel analysis" id="analysis" hidden>
+        <div class="panel-head"><h2>结果与导出</h2><div class="downloads">
+          <a data-file="report" download>拼接报告</a><a data-file="params" download>参数记录</a>
+          <a data-file="analysis" download>重建报告</a><a data-file="csv" download>下载目标表 CSV</a>
+        </div></div>
+        <div id="metrics" hidden>
+          <div class="stats" id="stats"></div>
+          <div class="analysis-grid">
+            <div><h3>当量直径分布 <small>µm</small></h3><div id="distribution"></div></div>
+            <div><h3>测量与分类依据</h3><p id="calibration"></p><p id="method"></p>
+              <p>按掩膜面积计算当量直径。分类根据目标形态推断，重叠、接缝和相交目标需结合原图复核。</p></div>
+          </div>
+          <div class="panel-head"><h3>目标明细</h3><div class="pager"><button id="prev" type="button">上一页</button><span id="page-info"></span><button id="next" type="button">下一页</button></div></div>
+          <div class="table-wrap"><table><thead><tr><th>编号</th><th>类别</th><th>面积 px²</th><th>当量直径 µm</th><th>外框长边 µm</th><th>外框短边 µm</th><th>中心 X / Y px</th></tr></thead><tbody id="targets"></tbody></table></div>
+        </div>
+      </section>
       <section class="panel log-panel">
         <div class="log-head"><div><span class="panel-kicker">任务控制台</span><h2>运行记录</h2></div><span class="log-count" id="log-count">0 条记录</span><button class="text-button" id="toggle-log" type="button">展开日志 <span>⌄</span></button></div>
         <div class="log-content" id="log-content"><div class="log-placeholder"><span>01</span>工作台已就绪，预检通过后会显示配准与输出过程。</div></div>

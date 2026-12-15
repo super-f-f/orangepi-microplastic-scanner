@@ -786,6 +786,7 @@ class StageController:
                 os.makedirs(d, exist_ok=True)
             tmp = path + ".tmp"
             payload = {
+                **{k: info[k] for k in ("mode", "batch_id", "cells_per_frame", "board_cells") if k in info},
                 "cols": info.get("cols"),
                 "rows": info.get("rows"),
                 "pitch_mm": info.get("pitch_mm"),

@@ -37,6 +37,7 @@ import json
 import math
 import os
 import sys
+from statistics import median
 
 import cv2
 import numpy as np
@@ -532,7 +533,16 @@ def run(args) -> int:
         if x1 - x0 > 200 and y1 - y0 > 200:
             board_rect = (x0, y0, x1, y1)
             ppmm = ((x1 - x0) + (y1 - y0)) / 2.0 / args.board_mm
-    print("[i] px/mm = {:.2f}（{}）".format(ppmm, "板框实测" if board_rect else "退回落值"))
+    source = "板框测量（假定边长 {:g} mm）".format(args.board_mm)
+    if args.px_per_mm is not None:
+        ppmm, source = args.px_per_mm, "手动标定"
+    elif not board_rect and args.scan_scale:
+        ppmm, source = args.scan_scale, "未识别板框，使用拼接估值（可能含机械先验），尺寸仅供参考"
+    elif not board_rect:
+        source = "未识别板框，沿用历史参考值，勿直接引用"
+    if not math.isfinite(ppmm) or ppmm <= 0:
+        raise ValueError("标定值必须为正数")
+    print("[i] px/mm = {:.2f}（{}）".format(ppmm, source))
     print("[i] 边框条带 行{}→{} 条  列{}→{} 条".format(
         len(rb), len(rb_m), len(cb), len(cb_m)))
 
@@ -830,12 +840,12 @@ def run(args) -> int:
         "批次目录: {}".format(root),
         "输入画布: {}  ({}×{})".format(os.path.basename(canvas_path), W, H),
         "标定: {:.2f} px/mm（1px ≈ {:.2f} µm）{}".format(
-            ppmm, 1000.0 / ppmm, "板框实测" if board_rect else "**退回落值，勿直接引用**"),
+            ppmm, 1000.0 / ppmm, source),
         "",
         "一、为什么要重建",
         "  板端逐帧 det 识别，细长目标每帧各出一个框 → 一根纤维被切成 N 个相邻方块；",
         "  框级流程还会把长宽比>3 的连杆状掩膜直接丢弃 → 纤维整根消失。",
-        "  本流程在已配准去重的总图上做一次全局分割，像素连通即一个目标，不可能被切开。",
+        "  本流程在配准后的总图上分割。接缝、相交和粘连处仍需人工复核。",
         "",
         "二、分割参数",
         "  相对亮度 rel = G / blur(G)，抵消接缝亮度差与暗角",
@@ -863,7 +873,7 @@ def run(args) -> int:
         "  重建目标: {} 个".format(len(items)),
         "  分类: " + "  ".join("{} {} 个".format(k, v) for k, v in cnt.most_common()),
         "  当量直径: 中位 {:.1f} µm  p10 {:.1f}  p90 {:.1f}  最大 {:.1f}".format(
-            pct(eqs, 50), pct(eqs, 10), pct(eqs, 90), eqs[-1] if eqs else 0),
+            median(eqs), pct(eqs, 10), pct(eqs, 90), eqs[-1]) if eqs else "  未检出符合阈值的目标，无直径统计。",
         "  来源: 通道A {} 个  通道B(纤维补入) {} 个".format(
             sum(1 for it in items if it["src"] == "A"), added_b),
         "  本次剔除: 面积过小 {}，四边内缩 {} {}，小点状 {} {}，长线 {}".format(
@@ -875,25 +885,25 @@ def run(args) -> int:
             code, cat, n, code, code, n)
          for code, cat, n in _code_legend(items)] + [
         "",
-        "四、框级碎片化的直接证据",
+        "四、板端框关联（仅供复核）",
         "  板端框总数: {} （框级流程 Voronoi 去重后）".format(len(boxes)),
         "  相邻成串（≥3 框挨在一起）: {} 串，涉及 {} 个框，最长一串 {} 框".format(
             chains, chain_members, longest),
         "  其中板端判为「纤维」的 {} 个框 → {} 串，涉及 {} 框，最长一串 {} 框".format(
             len(fiber_boxes), cf, mf, lf),
-        "  → 一根纤维被切成多段 → 按框计数时被重复算了很多次。",
         "  重建目标里吞并 ≥2 个板端框的: {} 个，最多一个目标吞并 {} 个框".format(
             len(merged_items), max_merge),
         "  口径对比: 板端纤维 {} 框 → 重建纤维 {} 个目标".format(
             len(fiber_boxes), cnt.get(CAT_FIBER, 0)),
-        "  → 这些就是「一根纤维显示成好多方块」的来源；重建后每根只算 1 个目标，",
-        "    明细见 CSV 的 n_boxes 列（0 = 板端没检出，重建补回来的）。",
+        "  关联仅按框心落入目标外接矩形计算，不能据此确定重复数。" if boxes else "  本轮没有可用的板端框表。",
         "",
         "五、口径",
         "  · 面积在全局掩膜上量（不经过框），eq_d = 2·√(A/π)；",
         "  · 长/短径取连通域外接矩形边长，aspect = 长/短；",
-        "  · 分类: aspect≥{:g} 且长≥{:g}µm → 纤维；aspect≥{:g} → 碎片；≥{:g} → 颗粒；其余 → 球状；".format(
-            args.fiber_ar, args.fiber_min_um, args.frag_ar, args.part_ar),
+        "  · 纤维：长宽比≥{:g} 且长边≥{:g}µm，或填充率≤{:g} 且长边≥{:g}µm。".format(
+            args.fiber_ar, args.fiber_min_um, args.fiber_fill, args.fiber_fill_min_um),
+        "  · 两分类中其余均归为颗粒。" if args.classes == 2 else
+        "  · 其余按长宽比分类：≥{:g} 为碎片，≥{:g} 为颗粒，否则为球状。".format(args.frag_ar, args.part_ar),
         "  · 重建图用于展示与统计；逐颗粒复核仍请看原帧，别拿拼图当唯一依据。",
         "",
         "六、产物",
@@ -901,7 +911,10 @@ def run(args) -> int:
     for p in [plain_path, mark_path, markid_path, mask_path, red_path,
               red_thumb_path, csv_path] + cmp_paths:
         if p:
-            lines.append("  " + os.path.relpath(p, root))
+            try:
+                lines.append("  " + os.path.relpath(p, root))
+            except ValueError:
+                lines.append("  " + os.path.abspath(p))
     try:
         fp = open(rep, "w", encoding="utf-8")
     except OSError as e:
@@ -1034,6 +1047,8 @@ def main() -> int:
     ap.add_argument("--layout", choices=["flat", "structured"], default="flat",
                     help="structured：分 02_总图/03_局部对比/04_表格/05_报告 子目录")
     ap.add_argument("--board-mm", type=float, default=20.0)
+    ap.add_argument("--px-per-mm", type=float, help="指定本批次标定，优先于板框估算")
+    ap.add_argument("--scan-scale", type=float, help="未检出板框时使用本轮拼接步距估算值")
     ap.add_argument("--th-low", type=float, default=1.22, help="低阈值（通道A/B 共用）")
     ap.add_argument("--th-seed", type=float, default=3.0, help="亮种子阈值（通道A）")
     ap.add_argument("--g-floor", type=float, default=5.0, help="低阈值配套的 G 下限")

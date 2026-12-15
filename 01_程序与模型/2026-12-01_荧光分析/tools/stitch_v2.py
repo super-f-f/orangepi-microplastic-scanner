@@ -158,6 +158,7 @@ class GridStitcher:
             px_y = float(np.median([m[1] / self.pitch for m in meas_y]))
 
         self.px_per_mm = (px_x, px_y)
+        self.scale_sources = ["匹配位移估计" if len(m) >= 3 else "机械先验" for m in (meas_x, meas_y)]
         prior_x = px_x * self.pitch
         prior_y = px_y * self.pitch
 
@@ -525,6 +526,7 @@ class GridStitcher:
             len(self.keys), w, h, self.rows, self.cols))
         lines.append("标称步距: {:.2f} mm".format(self.pitch))
         lines.append("实测标定: {:.4f} px/mm (X)  {:.4f} px/mm (Y)".format(px_x, px_y))
+        lines.append("拼接比例来源：X {}，Y {}".format(*self.scale_sources))
         lines.append("推算步距: {:.1f}px (X)  {:.1f}px (Y)".format(step_x, step_y))
         lines.append("重叠区: X {:.0f}px ({:.1f}%)  Y {:.0f}px ({:.1f}%)".format(
             w - step_x, (w - step_x) / w * 100.0, h - step_y, (h - step_y) / h * 100.0))
@@ -532,7 +534,7 @@ class GridStitcher:
         _, _, cw, ch = self.canvas_bounds
         lines.append("画布: {}x{}".format(cw, ch))
         lines.append("全局对齐残差 RMS: {:.2f}px（仅 SIFT 边）".format(self.rms))
-        lines.append("合成方式: Voronoi 最近帧中心硬缝（帧边缘暗角自动弃用，同一颗粒只落一帧）")
+        lines.append("合成方式: Voronoi 最近帧中心硬缝，每个像素只取一次，接缝处目标需复核。")
         n_sift = sum(1 for e in self.edges if e[6] == "SIFT")
         lines.append("边统计: 共 {} 条，SIFT 成功 {} 条，退回机械先验 {} 条".format(
             len(self.edges), n_sift, len(self.edges) - n_sift))

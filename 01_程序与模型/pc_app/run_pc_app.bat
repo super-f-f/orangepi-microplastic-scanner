@@ -3,6 +3,7 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0"
 set "PYTHONPATH=%~dp0.deps;%PYTHONPATH%"
+set "PYTHONIOENCODING=utf-8"
 
 set "PYTHON_EXE="
 set "PYTHON_ARGS="
@@ -46,7 +47,7 @@ if not defined PYTHON_EXE (
 
 "%PYTHON_EXE%" %PYTHON_ARGS% -c "from flask import Flask; import cv2, numpy, paramiko; from PIL import Image" >nul 2>nul
 if errorlevel 1 (
-  echo 首次启动：正在安装 Flask、OpenCV 与 NumPy……
+  echo 首次启动：正在安装网页、图像处理与设备连接依赖……
   "%PYTHON_EXE%" %PYTHON_ARGS% -m pip install --target "%~dp0.deps" -r requirements.txt
   if errorlevel 1 (
     echo.

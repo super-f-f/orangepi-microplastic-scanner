@@ -561,7 +561,7 @@ class ScanEngine:
         )
         return annotated, boxes, infer_ms
 
-    def capture_once(self, row=None, col=None, tag=None, flush=4, flush_gap=0.06):
+    def capture_once(self, row=None, col=None, tag=None, flush=4, flush_gap=0.06, out_dir=None):
         """抓一帧 → 推理 → 按格命名落盘（给截物台逐格扫描用）。
 
         文件名：grid_r01_c01.jpg / grid_r01_c01_mark.jpg（tag 可覆盖）。
@@ -593,17 +593,18 @@ class ScanEngine:
                 annotated, boxes, scores, clses, infer_ms = self._infer_frame(frame)
             else:
                 annotated, boxes, scores, clses, infer_ms = frame, [], [], [], 0.0
-            os.makedirs(self.out_dir, exist_ok=True)
+            out_dir = out_dir or self.out_dir
+            os.makedirs(out_dir, exist_ok=True)
             if tag is None:
                 if row is not None and col is not None:
                     tag = "grid_r{:02d}_c{:02d}".format(int(row), int(col))
                 else:
                     tag = "shot_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
-            orig_path = os.path.join(self.out_dir, tag + ".jpg")
-            mark_path = os.path.join(self.out_dir, tag + "_mark.jpg")
-            cv2.imwrite(orig_path, frame)
+            orig_path = os.path.join(out_dir, tag + ".jpg")
+            mark_path = os.path.join(out_dir, tag + "_mark.jpg")
+            self._save_jpeg(orig_path, frame)
             if _INFER_ENABLED:
-                cv2.imwrite(mark_path, annotated)
+                self._save_jpeg(mark_path, annotated)
                 # 推理完成后更新为标注图（带框）
                 with self._lock:
                     self._latest_annotated = annotated
@@ -627,11 +628,18 @@ class ScanEngine:
             # 供 PC 端拼接后把框搬到全局坐标，不用再猜“哪张图对应哪个位置”。
             # 文件名与原图同名，仅后缀不同：grid_r01_c01.jpg + grid_r01_c01.json
             info["json"] = self._dump_frame_json(
-                tag, row, col, frame, boxes, scores, clses, areas, infer_ms
+                tag, row, col, frame, boxes, scores, clses, areas, infer_ms, out_dir
             )
             return info
 
-    def _dump_frame_json(self, tag, row, col, frame, boxes, scores, clses, areas, infer_ms):
+    @staticmethod
+    def _save_jpeg(path, frame):
+        ok, data = cv2.imencode(".jpg", frame)
+        if not ok:
+            raise OSError("扫描帧编码失败")
+        data.tofile(path)
+
+    def _dump_frame_json(self, tag, row, col, frame, boxes, scores, clses, areas, infer_ms, out_dir=None):
         """把单帧识别结果写成 <tag>.json，返回文件名（未识别时写空框、仍返回文件名）。"""
         h_img, w_img = frame.shape[:2]
         det_names = DET_CLASS_NAMES_CN.get(self.cfg.get("model_key")) or []
@@ -657,7 +665,7 @@ class ScanEngine:
             "clses": [int(c) for c in clses],
             "areas": [int(a) for a in areas],
         }
-        path = os.path.join(self.out_dir, tag + ".json")
+        path = os.path.join(out_dir or self.out_dir, tag + ".json")
         try:
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:

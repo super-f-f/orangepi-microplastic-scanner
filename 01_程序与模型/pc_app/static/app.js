@@ -10,7 +10,16 @@
   let latestProbe = null;
   let currentJobId = null;
   let lastLogCount = 0;
-  let currentView = "total";
+  let currentResult = null;
+  let busy = false;
+  let probeVersion = 0;
+  let connection = 0;
+  let polling = false;
+  let pageNumber = 1;
+  const preset = $("#preset");
+  const historySelect = $("#history");
+  const preview = $("#device-preview");
+  const previewEmpty = $("#device-preview-empty");
   let pollTimer = null;
   let deviceTimer = null;
   let transferTimer = null;
@@ -59,7 +68,7 @@
       toast("请填写设备地址、SSH 用户名和密码。", true);
       return;
     }
-    rememberDevice();
+    try { rememberDevice(); } catch { /* 禁用浏览器存储时仍可连接 */ }
     $("#device-connect").disabled = true;
     setDeviceBadge(false, "正在验证…");
     try {
@@ -77,6 +86,9 @@
         result = await deviceApi("/api/device/connect", credentials);
       }
       deviceConnected = true;
+      connection++;
+      $("#device-host").readOnly = true;
+      $("#scan-start").disabled = true;
       $("#device-password").value = "";
       $("#scan-controls").hidden = false;
       $("#device-disconnect").hidden = false;
@@ -92,14 +104,19 @@
       setDeviceBadge(false, "连接失败");
       toast(error.message, true);
     } finally {
-      $("#device-connect").disabled = false;
+      $("#device-connect").disabled = deviceConnected;
     }
   }
 
   async function refreshDeviceStatus() {
-    if (!deviceConnected) return;
+    if (!deviceConnected || polling) return;
+    polling = true;
+    const version = connection;
     try {
       const state = await deviceApi("/api/device/status");
+      if (version !== connection) return;
+      if (!state.connected) throw new Error(state.error || "香橙派暂时离线");
+      setDeviceBadge(true, "已连接 · " + $("#device-host").value);
       const board = state.board || {};
       const progress = board.progress || {};
       const done = Number(progress.done || 0);
@@ -120,23 +137,76 @@
       const position = board.position_mm || {};
       $("#device-position").textContent = `载物台位置：X ${position.x ?? "—"} mm · Y ${position.y ?? "—"} mm`;
       const safeBatchScan = Boolean(state.capabilities?.batch_scan_isolation);
-      $("#scan-start").disabled = Boolean(board.scanning) || !safeBatchScan;
+      $("#scan-start").disabled = Boolean(board.scanning) || !safeBatchScan || state.transfer?.status === "running";
       $("#device-disconnect").disabled = Boolean(board.scanning);
       $("#device-compat").hidden = safeBatchScan;
       $("#scan-stop").disabled = !board.scanning;
       $("#scan-pull").disabled = !["done", "stopped"].includes(board.scan_state) || state.transfer?.status === "running";
       $("#scan-pull").textContent = state.transfer?.status === "done" ? "再次回传" : "回传到电脑";
-      if (board.last_error) $("#transfer-status").textContent = `板端信息：${board.last_error}`;
-      if (state.transfer?.message) $("#transfer-status").textContent = state.transfer.message;
-      const preview = $("#device-preview");
-      if (!preview.classList.contains("visible")) {
-        preview.classList.add("visible");
-        $("#device-preview-empty").hidden = true;
-      }
-      preview.src = `/api/device/frame?t=${Date.now()}`;
+      if (state.transfer?.message && !transferTimer) $("#transfer-status").textContent = state.transfer.message;
+      if (progress.failed) $("#processing-scan-state").textContent += " 拍摄失败 " + progress.failed + " 帧，请核对原图。";
+      if (board.last_error) $("#transfer-status").textContent = "板端信息：" + board.last_error;
+      refreshFrame();
     } catch (error) {
+      if (version !== connection) return;
       setDeviceBadge(false, "设备暂时离线");
+      $("#scan-start").disabled = $("#scan-pull").disabled = true;
+      $("#device-disconnect").disabled = false;
       $("#transfer-status").textContent = error.message;
+      hideFrame("设备暂时离线", "连接恢复后自动刷新");
+    } finally {
+      if (version === connection) polling = false;
+    }
+  }
+
+  function hideFrame(title, hint) {
+    preview.classList.remove("visible");
+    previewEmpty.hidden = false;
+    previewEmpty.querySelector("strong").textContent = title;
+    previewEmpty.querySelector("span").textContent = hint;
+  }
+
+  function refreshFrame() {
+    if (deviceConnected && !document.hidden && !$("#device-page").hidden && preview.complete) {
+      preview.src = "/api/device/frame?t=" + Date.now();
+    }
+  }
+  preview.onload = () => {
+    if (!deviceConnected) return;
+    preview.classList.add("visible");
+    previewEmpty.hidden = true;
+  };
+  preview.onerror = () => {
+    if (deviceConnected) hideFrame("暂时没有画面", "请确认相机已开启，工作台会自动重试");
+  };
+  document.addEventListener("visibilitychange", refreshFrame);
+
+  async function disconnectDevice() {
+    connection++;
+    deviceConnected = polling = false;
+    window.clearInterval(deviceTimer);
+    window.clearInterval(transferTimer);
+    deviceTimer = transferTimer = null;
+    preview.removeAttribute("src");
+    hideFrame("等待连接设备", "连接同一局域网的香橙派后显示画面");
+    $("#device-password").value = "";
+    $("#device-host").readOnly = false;
+    $("#scan-controls").hidden = $("#device-disconnect").hidden = $("#device-compat").hidden = true;
+    $("#scan-pull").disabled = $("#scan-start").disabled = $("#scan-stop").disabled = true;
+    $("#scan-pull").textContent = "回传最近扫描";
+    $("#device-position").textContent = "载物台位置：—";
+    $("#processing-scan-state").textContent = "请先连接香橙派并完成扫描。";
+    $("#device-progress-label").textContent = "等待扫描";
+    $("#device-progress-value").textContent = "0 / 0";
+    $("#device-progress-bar").style.width = "0%";
+    $("#transfer-status").textContent = "等待回传。";
+    setDeviceBadge(false, "未连接");
+    try {
+      await deviceApi("/api/device/disconnect", {});
+    } catch (error) {
+      toast("本页已复位，服务端断开失败：" + error.message, true);
+    } finally {
+      $("#device-connect").disabled = false;
     }
   }
 
@@ -171,21 +241,27 @@
   }
 
   async function pullDeviceBatch() {
+    const version = connection;
     $("#scan-pull").disabled = true;
     $("#transfer-status").textContent = "正在开始安全回传…";
     try {
       await deviceApi("/api/device/pull", {});
+      if (version !== connection) return;
       if (transferTimer) window.clearInterval(transferTimer);
+      let reading = false;
       transferTimer = window.setInterval(async () => {
+        if (reading) return;
+        reading = true;
         try {
           const state = await deviceApi("/api/device/transfer");
+          if (version !== connection) return;
           $("#transfer-status").textContent = `${state.message} ${state.progress}%`;
           if (state.status === "done") {
             window.clearInterval(transferTimer);
             transferTimer = null;
             pathInput.value = state.output_dir;
             await probeBatch();
-            toast("批次已回传并通过预检，可以开始拼接。");
+
           } else if (state.status === "error") {
             window.clearInterval(transferTimer);
             transferTimer = null;
@@ -193,10 +269,13 @@
             toast(state.message, true);
           }
         } catch (error) {
-          $("#transfer-status").textContent = error.message;
+          if (version === connection) $("#transfer-status").textContent = error.message;
+        } finally {
+          reading = false;
         }
       }, 700);
     } catch (error) {
+      if (version !== connection) return;
       $("#scan-pull").disabled = false;
       toast(error.message, true);
     }
@@ -249,19 +328,24 @@
     $("#metric-pitch").innerHTML = `${probe.pitch_mm ?? "未记录"} <small>mm</small>`;
     $("#images-source").textContent = probe.images_dir;
     $("#session-source").textContent = probe.session_path;
-    $("#resolution-label").textContent = `${probe.frame_count} 帧 · ${probe.rows}×${probe.cols}`;
-    runButton.disabled = false;
-    toast("预检通过，可以开始拼接。" );
+    $("#mode-label").textContent = ({ir:"荧光",vis:"可见光",unknown:"未记录采集模式"})[probe.mode];
+    $("#options").reset();
+    preset.value = probe.mode === "ir" ? "fluorescence" : "stitch";
+    preset.disabled = probe.mode === "vis";
+    updatePreset();
+    runButton.disabled = busy;
   }
 
   async function probeBatch() {
+    const version = ++probeVersion;
     clearProbe();
     setPreflightMessage("正在读取批次", "检查 session 与原图路径");
     runButton.disabled = true;
     try {
       const result = await api("/api/probe", { path: pathInput.value });
-      renderProbe(result);
+      if (version === probeVersion) renderProbe(result);
     } catch (error) {
+      if (version !== probeVersion) return;
       setPreflightMessage("批次预检未通过", error.message, "error");
       toast(error.message, true);
     }
@@ -274,9 +358,14 @@
     pill.querySelector("span").textContent = text;
   }
 
-  function setRunBusy(busy) {
+  function setRunBusy(running) {
+    busy = running;
+    historySelect.disabled = busy;
+    $("#options").inert = busy;
+    $("#batch-path").readOnly = busy;
+    $("#probe-button").disabled = $("#sample-button").disabled = $("#browse-button").disabled = busy;
     runButton.disabled = busy || !latestProbe;
-    runLabel.textContent = busy ? "拼接正在运行" : "再次运行拼接";
+    runLabel.textContent = busy ? "正在处理…" : "开始拼接去重";
     $("#busy-overlay").classList.toggle("hidden", !busy);
     $("#run-progress").classList.toggle("hidden", !busy && $("#progress-value").textContent === "0%");
   }
@@ -303,8 +392,112 @@
     if (logContent.classList.contains("expanded")) logContent.scrollTop = logContent.scrollHeight;
   }
 
+  function updatePreset() {
+    const custom = preset.value === "custom";
+    $("#fields").disabled = !custom;
+    $("#settings").hidden = preset.value === "stitch";
+    $("#settings").open = custom;
+    if (preset.value === "fluorescence") $("#options").reset();
+    $("#preset-help").textContent = ({
+      stitch: latestProbe?.mode === "vis" ? "可见光仅拼接，不执行荧光识别。" : "跳过荧光分析，只生成全景与拼接报告。",
+      fluorescence: "20 mm 板框 · 纤维和颗粒两类。更换倍率后请检查标定。",
+      custom: "仅用于荧光样本。参数与本轮结果一起保存。",
+    })[preset.value];
+  }
+
+  function fileUrl(key, download = false) {
+    return "/runs/" + currentJobId + "/" + key + (download ? "?download=1" : "");
+  }
+
+  function setImageView(key) {
+    if (!currentResult?.files[key]) return;
+    document.querySelectorAll(".result-tab").forEach((tab) => {
+      const selected = tab.dataset.view === key;
+      tab.classList.toggle("selected", selected);
+      tab.setAttribute("aria-selected", String(selected));
+      tab.disabled = !currentResult.files[tab.dataset.view];
+      tab.title = tab.disabled ? "本轮没有生成该图" : "";
+      if (selected) $("#panorama").alt = tab.textContent;
+    });
+    $("#panorama").src = fileUrl(key);
+    $("#panorama").classList.remove("hidden");
+    $("#zoom-link").href = fileUrl(key);
+    $("#save-image").href = fileUrl(key, true);
+    $("#zoom-link").hidden = $("#save-image").hidden = false;
+  }
+
+  const number = value => Number(value).toFixed(2);
+  function element(tag, text) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    return node;
+  }
+
+  async function showTargets(page) {
+    const job = currentJobId;
+    pageNumber = page;
+    $("#prev").disabled = $("#next").disabled = true;
+    $("#targets").replaceChildren();
+    $("#page-info").textContent = "正在读取…";
+    try {
+      const data = await api("/api/runs/" + job + "/targets?page=" + page);
+      if (job !== currentJobId || page !== pageNumber) return;
+      for (const row of data.rows) {
+        const tr = document.createElement("tr");
+        const values = [row.code, row.cat, row.area_px, number(row.eq_d_um), number(row.long_um),
+          number(row.short_um), number(row.cx_px) + " / " + number(row.cy_px)];
+        tr.append(...values.map(value => element("td", value)));
+        $("#targets").append(tr);
+      }
+      const pages = Math.max(1, Math.ceil(data.total / data.size));
+      $("#page-info").textContent = data.total ? page + " / " + pages + " 页 · " + data.total + " 条" : "无目标记录";
+      $("#prev").disabled = page === 1;
+      $("#next").disabled = page >= pages;
+    } catch (error) {
+      if (job === currentJobId) $("#page-info").textContent = "目标表读取失败";
+    }
+  }
+
+  function showStats(result) {
+    $("#analysis").hidden = false;
+    document.querySelectorAll("[data-file]").forEach(link => {
+      link.hidden = !result.files[link.dataset.file];
+      link.href = fileUrl(link.dataset.file, true);
+    });
+    const stats = result.stats;
+    $("#metrics").hidden = !stats;
+    if (!stats) return;
+    const [low, mid, high] = stats.diameters;
+    const p = result.params.params;
+    const categories = p?.classes === 4 || "球状" in stats.counts || "碎片" in stats.counts ?
+      ["纤维", "颗粒", "碎片", "球状"] : ["纤维", "颗粒"];
+    const entries = [["目标总数", stats.total], ...categories.map(name => [name, stats.counts[name] || 0]),
+      ["中位当量直径 µm", stats.total ? number(mid) : "—"],
+      ["当量直径范围 µm", stats.total ? number(low) + " – " + number(high) : "—"]];
+    $("#stats").replaceChildren(...entries.map(([name, value]) => {
+      const block = document.createElement("div");
+      block.append(element("span", name), element("strong", value));
+      return block;
+    }));
+    const labels = ["＜ 50", "50 – ＜100", "100 – ＜200", "200 – ＜500", "≥ 500"];
+    $("#distribution").replaceChildren(...stats.bins.map((count, index) => {
+      const row = document.createElement("div");
+      const bar = document.createElement("div");
+      const fill = document.createElement("i");
+      fill.style.width = (100 * count / Math.max(1, ...stats.bins)) + "%";
+      bar.append(fill);
+      row.append(element("span", labels[index]), bar, element("b", count));
+      return row;
+    }));
+    $("#calibration").textContent = result.calibration || "未找到标定来源，请核对原报告。";
+    $("#method").textContent = p ? `荧光分割 · ${p.classes} 类 · 低阈值 ${p.th_low} · 亮种子 ${p.th_seed} · 最小面积 ${p.min_area} px² · 内缩 ${p.edge_inset} px` : "旧版运行未记录参数，请查阅重建报告。";
+    showTargets(1);
+  }
+
   function showResult(result, jobId) {
-    window.latestResult = result;
+    currentJobId = jobId;
+    currentResult = result;
+    historySelect.value = jobId;
     const summary = result.summary;
     const canvas = summary.canvas || [];
     const edges = summary.edges || {};
@@ -313,52 +506,83 @@
     $("#summary-edges").textContent = `${edges.sift ?? "—"} / ${edges.prior ?? "—"}`;
     $("#summary-rms").textContent = summary.rms === undefined ? "—" : `${summary.rms.toFixed(2)} px`;
     $("#summary-overlap").textContent = overlap.x_pct === undefined ? "—" : `${overlap.x_pct.toFixed(1)}% / ${overlap.y_pct.toFixed(1)}%`;
-    $("#result-title").textContent = "拼接已完成";
-    $("#resolution-label").textContent = canvas.length ? `${canvas[0]} × ${canvas[1]} px` : "查看报告了解尺寸";
+    $("#result-title").textContent = "全景结果";
+    $("#result-source").hidden = false;
+    $("#result-source").textContent = (result.params.batch?.root || "旧版运行") + " · " + jobId;
+    $("#resolution-label").textContent = canvas.length ? canvas.join(" × ") + " px" : "查看报告了解尺寸";
     $("#preview-empty").classList.add("hidden");
-    $("#image-caption").classList.remove("hidden");
     $("#open-output").disabled = false;
-    setImageView(currentView, result, jobId);
+    $("#coordinate").hidden = !result.files.coordinate;
+    $("#coordinate").href = fileUrl("coordinate");
+    const hint = result.warning || (result.stats?.total === 0 ? "本轮未检出符合阈值的目标，已保留纯掩膜和总图。" :
+      !result.stats ? "仅展示拼接结果，本轮无目标统计。" : "");
+    $("#result-note").textContent = hint;
+    $("#result-note").hidden = !hint;
+    setImageView("total");
+    showStats(result);
     setRunBusy(false);
-    setStatus("done", "已完成");
+    setStatus(result.warning ? "error" : "done", result.warning ? "部分完成" : "已完成");
   }
 
-  function setImageView(view, result, jobId) {
-    const reconstructionView = view !== "total";
-    if (reconstructionView && !result.mask_views) view = "total";
-    currentView = view;
-    document.querySelectorAll(".result-tab").forEach((tab) => tab.classList.toggle("selected", tab.dataset.view === view));
-    const reconstruction = view !== "total";
-    const filename = reconstruction
-      ? `reconstruction/${encodeURIComponent(view)}`
-      : encodeURIComponent(result.files.total);
-    const src = `/runs/${encodeURIComponent(jobId)}/${filename}`;
-    const captions = {
-      total: ["Voronoi 最近帧去重", "原始像素比例预览"],
-      mask: ["本轮纯掩膜重建", "从本轮去重总图生成"],
-      boxed: ["本轮原图红框编号", "从本轮去重总图生成"],
-      labeled: ["本轮掩膜红框汉字编号", "从本轮掩膜和目标表生成"],
-    };
-    $("#image-caption-title").textContent = captions[view][0];
-    $("#image-caption-note").textContent = captions[view][1];
-    document.querySelectorAll(".result-tab").forEach((tab) => {
-      const unavailable = tab.dataset.view !== "total" && !result.mask_views;
-      tab.disabled = unavailable;
-      tab.title = unavailable ? "完成本轮掩膜重建后即可查看" : "";
+  async function loadHistory() {
+    try {
+      const list = await api("/api/runs");
+      historySelect.replaceChildren(new Option("选择运行记录", ""), ...list.map(item =>
+        new Option(item.time + " · " + item.label + (item.state === "partial" ? "（部分完成）" : ""), item.id)));
+      if (currentResult) historySelect.value = currentJobId;
+    } catch (error) {
+      toast("历史记录读取失败。", true);
+    }
+  }
+
+  historySelect.addEventListener("change", async () => {
+    const id = historySelect.value;
+    if (!id || busy) return;
+    try {
+      const result = await api("/api/runs/" + id);
+      if (busy || id !== historySelect.value) return;
+      showResult(result, id);
+      $("#run-progress").classList.add("hidden");
+      lastLogCount = -1;
+      renderLogs(["正在查看历史结果。当前输入与参数仅用于下次运行。", result.output_dir]);
+    } catch (error) {
+      toast(error.message, true);
+    }
+  });
+  $("#prev").onclick = () => showTargets(pageNumber - 1);
+  $("#next").onclick = () => showTargets(pageNumber + 1);
+  $("#probe-button").onclick = probeBatch;
+  preset.onchange = updatePreset;
+  updatePreset();
+
+  function resetResult() {
+    currentResult = null;
+    currentJobId = null;
+    historySelect.value = "";
+    for (const id of ["analysis","result-source","result-note","coordinate","save-image","zoom-link"]) {
+      $("#" + id).hidden = true;
+    }
+    $("#result-title").textContent = "全景预览";
+    $("#resolution-label").textContent = "等待结果";
+    $("#panorama").classList.add("hidden");
+    $("#panorama").removeAttribute("src");
+    $("#open-output").disabled = true;
+    document.querySelectorAll(".result-tab").forEach(tab => {
+      tab.disabled = true;
+      tab.classList.remove("selected");
     });
-    const image = $("#panorama");
-    image.src = src;
-    image.classList.remove("hidden");
-    const zoom = $("#zoom-link");
-    zoom.href = src;
-    zoom.classList.remove("disabled");
+    document.querySelectorAll(".summary-cell strong").forEach(item => item.textContent = "—");
   }
 
   async function pollStatus() {
     if (!currentJobId) return;
     try {
       const state = await api("/api/status");
-      if (state.id !== currentJobId) return;
+      if (state.id !== currentJobId) {
+        setRunBusy(false);
+        await restoreJob();
+        return;
+      }
       renderLogs(state.logs || []);
       $("#progress-bar").style.width = `${state.progress || 0}%`;
       $("#progress-value").textContent = `${state.progress || 0}%`;
@@ -376,7 +600,8 @@
         $("#progress-bar").style.width = "100%";
         $("#progress-value").textContent = "100%";
         showResult(state.result, currentJobId);
-        toast("拼接和掩膜重建完成，四种本轮结果视图已就绪。");
+        loadHistory();
+        toast(state.message, Boolean(state.result.warning));
       } else if (state.status === "error") {
         setStatus("error", "需要处理");
         $("#busy-title").textContent = "拼接未完成";
@@ -386,7 +611,8 @@
         toast(state.message || "拼接失败", true);
       }
     } catch (error) {
-      setStatus("error", "连接中断");
+      setStatus("error", "连接中断，正在重试");
+      pollTimer = window.setTimeout(pollStatus, 2500);
       toast(error.message, true);
     }
   }
@@ -425,7 +651,16 @@
 
   async function startRun() {
     if (!latestProbe) return probeBatch();
-    runButton.disabled = true;
+    if (busy) return;
+    if (!$("#options").checkValidity()) {
+      $("#settings").open = true;
+      $("#options").reportValidity();
+      return;
+    }
+    const params = Object.fromEntries(Array.from(new FormData($("#options")), ([key, value]) =>
+      [key, value === "" ? null : Number(value)]));
+    resetResult();
+    setRunBusy(true);
     $("#busy-title").textContent = "正在建立全景";
     $("#busy-copy").textContent = "读取原图并启动配准流程…";
     $("#busy-overlay").classList.remove("hidden");
@@ -435,22 +670,27 @@
     $("#progress-message").textContent = "准备启动拼接核心";
     $("#preview-empty").classList.add("hidden");
     $("#panorama").classList.add("hidden");
-    $("#image-caption").classList.add("hidden");
+
     $("#open-output").disabled = true;
     $("#log-count").textContent = "启动中";
     logContent.replaceChildren();
     lastLogCount = 0;
     setStatus("running", "启动中");
     try {
-      const response = await api("/api/run", { path: pathInput.value });
+      const response = await api("/api/run", { path: pathInput.value, preset: preset.value, params });
       currentJobId = response.job_id;
       if (pollTimer) window.clearTimeout(pollTimer);
       pollStatus();
     } catch (error) {
       $("#busy-overlay").classList.add("hidden");
+      setRunBusy(false);
+      $("#run-progress").classList.add("hidden");
+      $("#preview-empty").classList.remove("hidden");
       setStatus("error", "无法启动");
       runButton.disabled = false;
       toast(error.message, true);
+      // 另一标签页可能已提交任务，以后端状态恢复忙碌界面。
+      restoreJob();
     }
   }
 
@@ -472,15 +712,15 @@
   pathInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") probeBatch();
   });
-  pathInput.addEventListener("change", () => {
+  pathInput.addEventListener("input", () => {
+    probeVersion++;
     clearProbe();
     setPreflightMessage("等待预检", "确认后开始读取");
   });
   runButton.addEventListener("click", startRun);
   document.querySelectorAll(".result-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
-      const state = window.latestResult;
-      if (state && currentJobId) setImageView(tab.dataset.view, state, currentJobId);
+      if (currentResult) setImageView(tab.dataset.view);
     });
   });
   $("#open-output").addEventListener("click", async () => {
@@ -501,6 +741,7 @@
     $("#processing-page").hidden = devicePage;
     $("#device-page").classList.toggle("hidden", !devicePage);
     $("#processing-page").classList.toggle("hidden", devicePage);
+    if (devicePage) refreshFrame();
     document.querySelectorAll(".page-tab").forEach((tab) => {
       const selected = tab.dataset.page === page;
       tab.classList.toggle("active", selected);
@@ -512,23 +753,12 @@
   });
 
   $("#device-connect").addEventListener("click", connectDevice);
-  $("#device-disconnect").addEventListener("click", async () => {
-    if (deviceTimer) window.clearInterval(deviceTimer);
-    deviceTimer = null;
-    deviceConnected = false;
-    await deviceApi("/api/device/disconnect", {});
-    $("#scan-controls").hidden = true;
-    $("#device-disconnect").hidden = true;
-    $("#device-compat").hidden = true;
-    $("#device-preview").classList.remove("visible");
-    $("#device-preview-empty").hidden = false;
-    setDeviceBadge(false, "未连接");
-  });
+  $("#device-disconnect").addEventListener("click", disconnectDevice);
   $("#scan-start").addEventListener("click", startDeviceScan);
   $("#scan-stop").addEventListener("click", stopDeviceScan);
   $("#scan-pull").addEventListener("click", pullDeviceBatch);
 
-  window.latestResult = null;
+  resetResult();
   window.addEventListener("load", () => {
     try {
       const saved = JSON.parse(localStorage.getItem("pc-app-device") || "{}");
@@ -538,10 +768,7 @@
       $("#device-user").value = saved.username || "";
     } catch (_error) { /* 浏览器禁用本地存储时仍可手动填写 */ }
     if (pathInput.value) probeBatch();
+    loadHistory();
     restoreJob();
-  });
-  // 保留当前结果，让用户切换四种可用视图。
-  $("#panorama").addEventListener("load", () => {
-    if (!$("#panorama").classList.contains("hidden")) $("#resolution-label").dataset.loaded = "1";
   });
 })();

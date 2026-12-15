@@ -51,7 +51,7 @@ def load_batch(
     images_dir: str | None = None,
 ):
     sess_path = session_path or os.path.join(root, "scan_session.json")
-    with open(sess_path, encoding="utf-8") as f:
+    with open(sess_path, encoding="utf-8-sig") as f:
         sess = json.load(f)
     rows, cols = int(sess["rows"]), int(sess["cols"])
     p = float(pitch) if pitch else float(sess.get("pitch_mm", 5.0))
@@ -61,7 +61,15 @@ def load_batch(
     frames = {}
     for cell in sess["cells"].values():
         name = cell.get("orig") or "grid_r{:02d}_c{:02d}.jpg".format(cell["row"], cell["col"])
+        name = os.path.basename(name.replace("\\", "/"))
         path = os.path.join(img_dir, name)
+        if images_dir and not os.path.isfile(path):
+            stem = os.path.splitext(name)[0].casefold()
+            matches = [f for f in os.listdir(img_dir)
+                       if os.path.splitext(f)[0].casefold() == stem
+                       and os.path.splitext(f)[1].lower() in (".jpg", ".jpeg", ".bmp", ".png", ".tif", ".tiff")]
+            if len(matches) == 1:
+                path = os.path.join(img_dir, matches[0])
         img = imread_u(path)
         if img is None:
             print("  读不了:", path)
@@ -153,6 +161,9 @@ def main() -> int:
     root = args.dir
     out_dir = args.out_dir or os.path.join(root, "拼接")
     frames_all, pitch, rows, cols = load_batch(root, args.pitch, args.session, args.images_dir)
+    if args.images_dir and len(frames_all) != rows * cols:
+        print("原图缺失或解码失败，已停止以免输出残缺全景。")
+        return 1
     if not frames_all:
         print("没有可用帧")
         return 1
