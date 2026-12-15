@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from flask import Blueprint, Response, abort, jsonify, request
+from device_defaults import public_defaults, saved_password
 
 device = Blueprint("device", __name__)
 APP_DIR = Path(__file__).resolve().parent
@@ -198,6 +199,13 @@ def _pull_scan_batch(batch_id: str, config: dict, transfer: dict) -> None:
             client.close()
 
 
+@device.get("/api/device/defaults")
+def device_defaults():
+    response = jsonify(public_defaults())
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @device.post("/api/device/connect")
 def device_connect():
     payload = request.get_json(silent=True) or {}
@@ -207,6 +215,8 @@ def device_connect():
         ssh_port = int(payload.get("ssh_port") or 22)
         username = str(payload.get("username") or "").strip()
         password = str(payload.get("password") or "")
+        if not password and payload.get("use_saved_password") is True:
+            password = saved_password(username)
         if not (1 <= http_port <= 65535 and 1 <= ssh_port <= 65535):
             raise ValueError("端口范围必须为 1 到 65535。")
         if not username or not password:

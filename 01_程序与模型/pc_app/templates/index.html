@@ -63,12 +63,13 @@
               <label>SSH 用户<input id="device-user" type="text" placeholder="香橙派登录用户名" autocomplete="username"></label>
               <label>SSH 密码<input id="device-password" type="password" placeholder="仅本次运行使用" autocomplete="current-password"></label>
             </div>
+            <label class="saved-password" id="saved-password-row" hidden><input id="use-saved-password" type="checkbox">使用本机默认密码 <small>手动填写可覆盖</small></label>
             <div class="device-connect-row">
               <label class="ssh-port-field">SSH 端口<input id="device-ssh-port" type="number" value="22" min="1" max="65535"></label>
-              <button class="secondary-button" id="device-connect" type="button">测试并连接</button>
+              <button class="secondary-button" id="device-connect" type="button" disabled>测试并连接</button>
               <button class="text-button" id="device-disconnect" type="button" hidden>断开</button>
             </div>
-            <p class="device-note">电脑和香橙派需连在同一局域网。热点网络会保存在香橙派；更换新热点时在板端连一次，之后可自动重连。</p>
+            <p class="device-note">电脑和香橙派需连在同一局域网。主机名无法连接时，请填写板端当前 IP。更换热点后，先在香橙派上连接新网络。</p>
             <p class="compat-warning" id="device-compat" hidden>为保护旧扫描，电脑端扫描已锁定。请先更新香橙派程序，启用独立批次目录后再开始。</p>
             <div class="scan-controls" id="scan-controls" hidden>
               <div class="scan-params">

@@ -10,6 +10,16 @@ const fs = require("node:fs");
     const errors = [];
     page.on("pageerror", error => errors.push(String(error)));
     await page.goto(process.env.PC_TEST_URL || "http://127.0.0.1:8765");
+    await page.waitForFunction(() => !document.querySelector("#device-connect").disabled);
+    const defaults = await (await page.request.get("/api/device/defaults")).json();
+    if (defaults.has_saved_password) {
+      assert.equal(await page.locator("#device-host").inputValue(), defaults.host);
+      assert.equal(await page.locator("#device-user").inputValue(), defaults.username);
+      assert.equal(await page.locator("#device-password").inputValue(), "");
+      assert(await page.locator("#use-saved-password").isChecked());
+      assert(!Object.hasOwn(defaults, "password_dpapi"));
+      assert(!Object.hasOwn(defaults, "password"));
+    }
     await page.locator("#processing-page-tab").click();
     await page.waitForFunction(() => document.querySelector("#history").options.length > 1);
     await page.waitForFunction(() => !document.querySelector("#run-button").disabled);

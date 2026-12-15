@@ -24,6 +24,16 @@
   let deviceTimer = null;
   let transferTimer = null;
   let deviceConnected = false;
+  let defaultDevice = {};
+
+  function updateSavedPassword() {
+    const available = Boolean(defaultDevice.has_saved_password) &&
+      $("#device-user").value.trim() === defaultDevice.username;
+    $("#saved-password-row").hidden = !defaultDevice.has_saved_password;
+    $("#use-saved-password").disabled = !available;
+    $("#use-saved-password").checked = available;
+    $("#device-password").placeholder = available ? "已配置本机默认密码，可留空" : "请输入当前账号密码";
+  }
 
   function devicePayload() {
     return {
@@ -32,6 +42,7 @@
       ssh_port: Number($("#device-ssh-port").value || 22),
       username: $("#device-user").value.trim(),
       password: $("#device-password").value,
+      use_saved_password: !$("#use-saved-password").disabled && $("#use-saved-password").checked,
     };
   }
 
@@ -64,7 +75,7 @@
 
   async function connectDevice() {
     const credentials = devicePayload();
-    if (!credentials.host || !credentials.username || !credentials.password) {
+    if (!credentials.host || !credentials.username || (!credentials.password && !credentials.use_saved_password)) {
       toast("请填写设备地址、SSH 用户名和密码。", true);
       return;
     }
@@ -753,20 +764,28 @@
   });
 
   $("#device-connect").addEventListener("click", connectDevice);
+  $("#device-user").addEventListener("input", updateSavedPassword);
   $("#device-disconnect").addEventListener("click", disconnectDevice);
   $("#scan-start").addEventListener("click", startDeviceScan);
   $("#scan-stop").addEventListener("click", stopDeviceScan);
   $("#scan-pull").addEventListener("click", pullDeviceBatch);
 
   resetResult();
-  window.addEventListener("load", () => {
+  window.addEventListener("load", async () => {
+    $("#device-connect").disabled = true;
     try {
-      const saved = JSON.parse(localStorage.getItem("pc-app-device") || "{}");
-      $("#device-host").value = saved.host || "";
-      $("#device-http-port").value = saved.http_port || "8080";
-      $("#device-ssh-port").value = saved.ssh_port || "22";
-      $("#device-user").value = saved.username || "";
+      defaultDevice = await deviceApi("/api/device/defaults");
+    } catch (_error) { /* 默认配置不可用时仍可手动连接 */ }
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem("pc-app-device") || "{}") || {};
     } catch (_error) { /* 浏览器禁用本地存储时仍可手动填写 */ }
+    $("#device-host").value = saved.host || defaultDevice.host || "";
+    $("#device-http-port").value = saved.http_port || defaultDevice.http_port || "8080";
+    $("#device-ssh-port").value = saved.ssh_port || defaultDevice.ssh_port || "22";
+    $("#device-user").value = saved.username || defaultDevice.username || "";
+    updateSavedPassword();
+    $("#device-connect").disabled = false;
     if (pathInput.value) probeBatch();
     loadHistory();
     restoreJob();

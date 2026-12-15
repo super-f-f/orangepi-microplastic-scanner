@@ -113,6 +113,9 @@ p, small, .footer, .resolution-label, .meta-label { color: var(--muted) }
 .offline, .status-pill:not(.done,.error) { background: #edf2f4; color: var(--muted) }
 .device-connect-row { align-items: end; margin: 12px 0; flex-wrap: wrap }
 .ssh-port-field { width: 100px }
+.saved-password { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 10px; color: var(--teal) }
+.saved-password input { width: 16px; height: 16px; margin: 0; accent-color: var(--teal) }
+.saved-password small { font-size: 12px; font-weight: normal }
 .device-connect-row .secondary-button { flex: 1 }
 .device-connect-row .text-button { min-height: 40px }
 .device-note, .compat-warning, .panel-intro, #options p, .privacy-note, .preflight-hint, .transfer-status { font-size: 13px; margin-top: 8px }
